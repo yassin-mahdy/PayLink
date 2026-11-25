@@ -1,0 +1,64 @@
+@startuml
+title PayLink - Payment Lifecycle (State Diagram, Section 2.5)
+
+hide empty description
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+  BackgroundColor<<final>> #E8E8E8
+  BorderColor<<final>> #000000
+  BackgroundColor<<nonfinal>> #FFFFFF
+}
+
+state Initiated
+state FundsHeld
+state SentToBiller
+state Unknown
+state Failed <<nonfinal>>
+state Completed <<final>>
+state Rejected <<final>>
+state Refunded <<final>>
+
+[*] --> Initiated : payment created
+
+' ===== Transitions from section 2.5 =====
+Initiated --> FundsHeld : fraud checks pass AND\nwallet has enough funds
+Initiated --> Rejected : fraud check fails OR\nfunds are insufficient
+
+FundsHeld --> SentToBiller : request sent to biller
+
+SentToBiller --> Completed : biller confirms
+SentToBiller --> Failed : biller refuses
+SentToBiller --> Unknown : no answer within timeout
+
+Unknown --> Completed : biller later confirms\n(callback, retry or settlement file)
+Unknown --> Failed : biller later refuses, OR\nreconciliation finds no payment
+
+Failed --> Refunded : hold released to the wallet
+
+' ===== Final states (section 2.5: Completed, Rejected, Refunded) =====
+Completed --> [*]
+Rejected --> [*]
+Refunded --> [*]
+
+note right of Unknown
+  Never refunded automatically.
+  Money returns only once the system is sure
+  the biller did not receive the payment (2.5).
+  Re-queries (after 1, 5, 15 min) are not
+  state changes (2.6).
+end note
+
+note bottom of Completed
+  FR-27 (Could): "refund of a completed payment,
+  support approves it" conflicts with Completed
+  being final. UNRESOLVED: no outgoing
+  transition is drawn from Completed.
+end note
+
+note bottom of Failed
+  Failed is not listed as final in 2.5.
+  Its only defined exit is Failed -> Refunded.
+end note
+@enduml
