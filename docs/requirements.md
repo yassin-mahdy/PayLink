@@ -22,6 +22,16 @@ The goal is to design a reliable and maintainable backend system that manages th
 - **Finance / Reconciliation Team** → Reconcile transactions with biller settlement files and investigate discrepancies.
 - **Development and Operations Team** → Develop, maintain, deploy, and monitor the PayLink platform.
 
+### 2.1 Project Team Roles and Responsibilities
+
+The following team members are responsible for leading the main areas of the PayLink project.
+
+| Team Member | Role                          | Responsibilities                                                                                  |
+| ----------- | ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| Yassin      | Requirements and Product Lead | Leads requirements analysis, documentation, prioritization, and product scope.                    |
+| Yassin      | Quality and DevOps Lead       | Oversees quality assurance, testing strategy, CI/CD, and deployment practices.                    |
+| Nour        | Architecture Lead             | Leads system architecture, technical design, architectural decisions, and component interactions. |
+
 ---
 
 ## 3. Functional Requirements: User Stories (Revised)
