@@ -1,0 +1,250 @@
+@startuml
+title PayLink - Domain Class Diagram
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty methods
+
+' =========================================================
+' CUSTOMER & WALLET DOMAIN
+' =========================================================
+
+class Customer {
+    customerId
+    name
+    verificationLevel
+    accountStatus
+}
+
+class Agent {
+    agentId
+    name
+    status
+}
+
+class Wallet {
+    walletId
+    currency
+    availableBalance
+    heldBalance
+}
+
+class LedgerEntry {
+    entryId
+    amount
+    type
+    createdAt
+    reference
+}
+
+class Hold {
+    holdId
+    amount
+    createdAt
+    status
+}
+
+Customer "1" -- "1" Wallet : owns
+Agent "0..1" -- "0..*" Payment : facilitates
+
+Wallet "1" *-- "0..*" LedgerEntry : records
+Wallet "1" *-- "0..*" Hold : contains
+
+' =========================================================
+' BILLER CATALOG
+' =========================================================
+
+class Biller {
+    billerId
+    name
+    status
+}
+
+class Service {
+    serviceId
+    name
+    status
+    minAmount
+    maxAmount
+}
+
+class Bill {
+    billId
+    customerReference
+    amountDue
+    status
+}
+
+Biller "1" *-- "1..*" Service : provides
+Service "1" -- "0..*" Bill : has
+
+Customer "1" -- "0..*" Bill : inquires / pays
+
+' =========================================================
+' PAYMENT DOMAIN
+' =========================================================
+
+class Payment {
+    paymentId
+    idempotencyKey
+    amount
+    totalAmount
+    createdAt
+    state
+}
+
+enum PaymentState {
+    Initiated
+    FundsHeld
+    SentToBiller
+    Completed
+    Rejected
+    Failed
+    Unknown
+    Refunded
+}
+
+Payment "1" --> "1" Bill : pays
+Payment "1" --> "1" Customer : initiated by
+Payment "0..*" --> "0..1" Agent : made through
+
+Payment "1" --> "1" PaymentState : has state
+
+' =========================================================
+' PAYMENT PROCESSING / BILLER INTERACTION
+' =========================================================
+
+class PaymentAttempt {
+    attemptId
+    attemptedAt
+    status
+    responseReference
+}
+
+Payment "1" *-- "0..*" PaymentAttempt : contains
+PaymentAttempt "1" --> "1" Biller : sent to
+
+' =========================================================
+' FEES & COMMISSIONS
+' =========================================================
+
+class ServiceFee {
+    feeId
+    type
+    amount
+}
+
+class Commission {
+    commissionId
+    amount
+}
+
+Payment "1" --> "0..1" ServiceFee : incurs
+Payment "1" --> "0..1" Commission : generates
+Commission "1" --> "1" Agent : paid to
+
+' =========================================================
+' REFUND
+' =========================================================
+
+class Refund {
+    refundId
+    amount
+    requestedAt
+    status
+    reason
+}
+
+Payment "1" --> "0..1" Refund : may have
+
+Refund "1" --> "1" Wallet : returned to
+
+' =========================================================
+' SETTLEMENT & RECONCILIATION
+' =========================================================
+
+class SettlementFile {
+    fileId
+    receivedAt
+    settlementDate
+}
+
+class SettlementEntry {
+    entryId
+    billerReference
+    amount
+    result
+}
+
+class ReconciliationReport {
+    reportId
+    generatedAt
+    status
+}
+
+class ReconciliationDifference {
+    differenceId
+    type
+    description
+}
+
+Biller "1" --> "0..*" SettlementFile : provides
+SettlementFile "1" *-- "1..*" SettlementEntry : contains
+
+SettlementEntry "0..1" --> "1" Payment : corresponds to
+
+ReconciliationReport "1" *-- "0..*" ReconciliationDifference : contains
+ReconciliationReport "1" --> "1" SettlementFile : compares with
+
+ReconciliationDifference "0..1" --> "1" Payment : concerns
+
+' =========================================================
+' PAYMENT LIFECYCLE
+' =========================================================
+
+note right of PaymentState
+Allowed lifecycle transitions:
+
+Initiated
+  -> FundsHeld
+  -> SentToBiller
+  -> Completed
+
+Initiated
+  -> Rejected
+
+SentToBiller
+  -> Failed
+
+SentToBiller
+  -> Unknown
+
+Unknown
+  -> Completed
+
+Unknown
+  -> Failed
+
+No other transitions are
+defined by Section 2.5.
+end note
+
+' =========================================================
+' IMPORTANT REFUND AMBIGUITY
+' =========================================================
+
+note bottom of Refund
+FR-27 says a customer can request a refund
+of a completed payment with support approval.
+
+However, Section 2.5 does not define
+Completed -> Refunded.
+
+Therefore the model represents Refund
+as a domain concept associated with Payment,
+but does not define a Completed -> Refunded
+lifecycle transition.
+This remains an unresolved requirement conflict.
+end note
+
+@enduml
