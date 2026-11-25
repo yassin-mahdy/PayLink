@@ -1,0 +1,357 @@
+@startuml PayLink_Database_ERD
+
+' =========================================================
+' PAYLINK - COMPLETE RELATIONAL DATABASE ERD
+' 13 TABLES
+'
+' PK = Primary Key
+' FK = Foreign Key
+' UK = Unique Key
+'
+' Cardinality:
+' || = exactly one
+' o| = zero or one
+' o{ = zero or many
+' |{ = one or many
+' =========================================================
+
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+skinparam entity {
+    BackgroundColor White
+    BorderColor #34495E
+    FontColor #17202A
+}
+skinparam package {
+    BorderColor #AAB7B8
+    BackgroundColor #F8F9F9
+}
+
+' =========================================================
+' 1. ACCOUNTS AND WALLETS
+' =========================================================
+
+package "Accounts and Wallets" {
+
+entity "accounts" as accounts {
+    * account_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * account_type : VARCHAR(16) [NOT NULL]
+    verification_level : VARCHAR(16) [NULL]
+    * account_status : VARCHAR(16) [NOT NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+}
+
+entity "wallets" as wallets {
+    * wallet_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * account_id : BIGINT <<FK, UK>> [NOT NULL]
+    * currency_code : CHAR(3) [NOT NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+}
+
+entity "wallet_ledger_entries" as wallet_ledger_entries {
+    * ledger_entry_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * wallet_id : BIGINT <<FK>> [NOT NULL]
+    payment_id : BIGINT <<FK>> [NULL]
+    * audit_id : BIGINT <<FK, UK>> [NOT NULL]
+    * entry_group_id : UUID [NOT NULL]
+    * entry_type : VARCHAR(24) [NOT NULL]
+    * balance_bucket : VARCHAR(12) [NOT NULL]
+    * amount : DECIMAL(19,2) [NOT NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+}
+
+}
+
+' =========================================================
+' 2. BILLERS AND SERVICES
+' =========================================================
+
+package "Biller Management" {
+
+entity "billers" as billers {
+    * biller_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * biller_code : VARCHAR(40) <<UK>> [NOT NULL]
+    * biller_name : VARCHAR(120) [NOT NULL]
+    * integration_protocol : VARCHAR(20) [NOT NULL]
+    * processing_mode : VARCHAR(16) [NOT NULL]
+    base_endpoint_url : VARCHAR(500) [NULL]
+    credential_reference : VARCHAR(255) [NULL]
+    * biller_status : VARCHAR(16) [NOT NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+}
+
+entity "biller_services" as biller_services {
+    * service_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * biller_id : BIGINT <<FK>> [NOT NULL]
+    * service_code : VARCHAR(40) [NOT NULL]
+    * service_type : VARCHAR(20) [NOT NULL]
+    * required_input_name : VARCHAR(60) [NOT NULL]
+    * minimum_amount : DECIMAL(19,2) [NOT NULL]
+    * maximum_amount : DECIMAL(19,2) [NOT NULL]
+    * is_active : BOOLEAN [NOT NULL]
+}
+
+}
+
+' =========================================================
+' 3. FEES AND PROMOTIONS
+' =========================================================
+
+package "Fees and Promotions" {
+
+entity "fee_rules" as fee_rules {
+    * fee_rule_id : BIGINT <<PK>> [NOT NULL]
+    --
+    service_id : BIGINT <<FK>> [NULL]
+    biller_id : BIGINT <<FK>> [NULL]
+    * rule_scope : VARCHAR(20) [NOT NULL]
+    * calculation_method : VARCHAR(16) [NOT NULL]
+    fixed_fee : DECIMAL(19,2) [NULL]
+    percentage_rate : DECIMAL(9,4) [NULL]
+    minimum_fee : DECIMAL(19,2) [NULL]
+    tier_threshold : DECIMAL(19,2) [NULL]
+    fee_at_or_below : DECIMAL(19,2) [NULL]
+    fee_above : DECIMAL(19,2) [NULL]
+    valid_from : TIMESTAMP [NULL]
+    valid_to : TIMESTAMP [NULL]
+    * is_enabled : BOOLEAN [NOT NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+}
+
+}
+
+' =========================================================
+' 4. PAYMENT PROCESSING
+' =========================================================
+
+package "Payment Processing" {
+
+entity "payments" as payments {
+    * payment_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * customer_account_id : BIGINT <<FK>> [NOT NULL]
+    agent_account_id : BIGINT <<FK>> [NULL]
+    * service_id : BIGINT <<FK>> [NOT NULL]
+    * fee_rule_id : BIGINT <<FK>> [NOT NULL]
+    idempotency_key : VARCHAR(128) [NULL]
+    * payment_reference : VARCHAR(80) <<UK>> [NOT NULL]
+    * customer_service_reference : VARCHAR(120) [NOT NULL]
+    * bill_amount : DECIMAL(19,2) [NOT NULL]
+    * fee_amount : DECIMAL(19,2) [NOT NULL]
+    * total_amount : DECIMAL(19,2) [NOT NULL]
+    * commission_amount : DECIMAL(19,2) [NOT NULL]
+    * current_status : VARCHAR(16) [NOT NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+    * updated_at : TIMESTAMP [NOT NULL]
+    completed_at : TIMESTAMP [NULL]
+    failure_reason : VARCHAR(500) [NULL]
+}
+
+entity "payment_attempts" as payment_attempts {
+    * attempt_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * payment_id : BIGINT <<FK>> [NOT NULL]
+    * attempt_number : INTEGER [NOT NULL]
+    * attempt_kind : VARCHAR(16) [NOT NULL]
+    request_reference : VARCHAR(120) [NULL]
+    biller_transaction_reference : VARCHAR(120) [NULL]
+    callback_identifier : VARCHAR(120) [NULL]
+    * attempt_outcome : VARCHAR(20) [NOT NULL]
+    response_code : VARCHAR(60) [NULL]
+    response_message : VARCHAR(500) [NULL]
+    * requested_at : TIMESTAMP [NOT NULL]
+    responded_at : TIMESTAMP [NULL]
+}
+
+entity "payment_status_history" as payment_status_history {
+    * history_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * payment_id : BIGINT <<FK>> [NOT NULL]
+    * sequence_number : INTEGER [NOT NULL]
+    from_status : VARCHAR(16) [NULL]
+    * to_status : VARCHAR(16) [NOT NULL]
+    * event_source : VARCHAR(24) [NOT NULL]
+    reason : VARCHAR(500) [NULL]
+    * changed_at : TIMESTAMP [NOT NULL]
+}
+
+}
+
+' =========================================================
+' 5. AUDIT AND NOTIFICATIONS
+' =========================================================
+
+package "Audit and Notifications" {
+
+entity "audit_logs" as audit_logs {
+    * audit_id : BIGINT <<PK>> [NOT NULL]
+    --
+    actor_account_id : BIGINT <<FK>> [NULL]
+    payment_id : BIGINT <<FK>> [NULL]
+    * action_type : VARCHAR(40) [NOT NULL]
+    * target_type : VARCHAR(40) [NOT NULL]
+    target_reference : VARCHAR(120) [NULL]
+    * reason : VARCHAR(500) [NOT NULL]
+    * occurred_at : TIMESTAMP [NOT NULL]
+}
+
+entity "notifications" as notifications {
+    * notification_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * payment_id : BIGINT <<FK>> [NOT NULL]
+    * recipient_account_id : BIGINT <<FK>> [NOT NULL]
+    * channel : VARCHAR(12) [NOT NULL]
+    * notification_type : VARCHAR(30) [NOT NULL]
+    * delivery_status : VARCHAR(16) [NOT NULL]
+    * attempt_count : INTEGER [NOT NULL]
+    next_retry_at : TIMESTAMP [NULL]
+    delivered_at : TIMESTAMP [NULL]
+    last_error : VARCHAR(500) [NULL]
+    * created_at : TIMESTAMP [NOT NULL]
+}
+
+}
+
+' =========================================================
+' 6. RECONCILIATION
+' =========================================================
+
+package "Reconciliation" {
+
+entity "settlement_batches" as settlement_batches {
+    * batch_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * biller_id : BIGINT <<FK>> [NOT NULL]
+    * file_name : VARCHAR(255) [NOT NULL]
+    * processing_status : VARCHAR(20) [NOT NULL]
+    * received_at : TIMESTAMP [NOT NULL]
+    processed_at : TIMESTAMP [NULL]
+}
+
+entity "settlement_records" as settlement_records {
+    * settlement_record_id : BIGINT <<PK>> [NOT NULL]
+    --
+    * batch_id : BIGINT <<FK>> [NOT NULL]
+    matched_payment_id : BIGINT <<FK>> [NULL]
+    * external_payment_reference : VARCHAR(120) [NOT NULL]
+    external_transaction_reference : VARCHAR(120) [NULL]
+    * settlement_amount : DECIMAL(19,2) [NOT NULL]
+    * biller_status : VARCHAR(30) [NOT NULL]
+    settled_at : TIMESTAMP [NULL]
+    * match_status : VARCHAR(20) [NOT NULL]
+    discrepancy_reason : VARCHAR(500) [NULL]
+}
+
+}
+
+' =========================================================
+' RELATIONSHIPS - ACCOUNTS AND WALLETS
+' =========================================================
+
+accounts ||--o| wallets : "owns"
+wallets ||--o{ wallet_ledger_entries : "records movements"
+
+' =========================================================
+' RELATIONSHIPS - BILLERS AND SERVICES
+' =========================================================
+
+billers ||--o{ biller_services : "offers"
+biller_services ||--o{ payments : "used by"
+
+' =========================================================
+' RELATIONSHIPS - FEES
+' =========================================================
+
+biller_services ||--o{ fee_rules : "has service rules"
+billers ||--o{ fee_rules : "has promotions"
+fee_rules ||--o{ payments : "applied to"
+
+' =========================================================
+' RELATIONSHIPS - PAYMENTS
+' =========================================================
+
+accounts ||--o{ payments : "customer payments"
+accounts |o--o{ payments : "agent payments"
+
+payments ||--o{ payment_attempts : "has attempts"
+payments ||--o{ payment_status_history : "has state history"
+
+' =========================================================
+' RELATIONSHIPS - FINANCIAL LEDGER AND AUDIT
+' =========================================================
+
+payments |o--o{ wallet_ledger_entries : "related movements"
+audit_logs ||--o| wallet_ledger_entries : "authorizes movement"
+
+accounts |o--o{ audit_logs : "performs actions"
+payments |o--o{ audit_logs : "has audit events"
+
+' =========================================================
+' RELATIONSHIPS - NOTIFICATIONS
+' =========================================================
+
+payments ||--o{ notifications : "generates"
+accounts ||--o{ notifications : "receives"
+
+' =========================================================
+' RELATIONSHIPS - RECONCILIATION
+' =========================================================
+
+billers ||--o{ settlement_batches : "provides files"
+settlement_batches ||--o{ settlement_records : "contains"
+payments |o--o{ settlement_records : "matched against"
+
+' =========================================================
+' DESIGN NOTES
+' =========================================================
+
+note bottom of wallets
+  Wallet balances are derived from
+  ledger entries.
+
+  Do not treat independently stored
+  balance values as authoritative.
+end note
+
+note bottom of payments
+  Allowed payment states:
+  Initiated, FundsHeld, SentToBiller,
+  Completed, Rejected, Failed,
+  Unknown, Refunded.
+
+  Enforce allowed transitions
+  transactionally.
+end note
+
+note bottom of fee_rules
+  SERVICE scope:
+  one biller service.
+
+  BILLER_PROMOTION scope:
+  one selected biller and a
+  configured date range.
+end note
+
+note bottom of wallet_ledger_entries
+  Every ledger entry references
+  exactly one audit record.
+
+  Hold/release operations can use
+  paired entries sharing entry_group_id.
+end note
+
+note bottom of payment_attempts
+  REQUEST and REQUERY represent
+  outbound biller calls.
+
+  CALLBACK represents an inbound
+  asynchronous biller response.
+end note
+
+@enduml

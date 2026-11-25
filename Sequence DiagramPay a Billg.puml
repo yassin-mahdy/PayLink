@@ -1,0 +1,192 @@
+@startuml
+title PayLink - Sequence Diagram: Pay a Bill
+
+autonumber
+
+actor Customer
+
+boundary "PayLink API / Application" as API
+control "Payment Processing" as PP
+control "Fee Calculator" as Fee
+control "Fraud / Risk Checks" as Fraud
+control "Wallet" as Wallet
+control "Payment Lifecycle" as State
+control "Biller Integration" as BI
+participant "External Biller" as Biller
+participant "Payment Record" as Record
+control "Notification" as Notify
+
+== Initiate Payment ==
+
+Customer -> API : Initiate bill payment
+API -> PP : Create payment request
+
+PP -> Record : Create payment\nstate = Initiated
+Record --> PP : Payment created
+
+PP -> Fee : Calculate service fee
+Fee --> PP : Fee + total amount
+
+PP -> Fraud : Run fraud / risk checks
+Fraud --> PP : Check result
+
+alt Fraud check fails
+    PP -> State : Initiated -> Rejected
+    State --> PP : Rejected
+
+    PP -> Record : Record rejection
+    PP -> Notify : Send rejection notification
+    Notify --> Customer : Payment rejected
+
+else Fraud checks pass
+
+    PP -> Wallet : Check available funds\nand payment limits
+    Wallet --> PP : Funds available / insufficient
+
+    alt Insufficient funds
+        PP -> State : Initiated -> Rejected
+        State --> PP : Rejected
+
+        PP -> Record : Record rejection
+        PP -> Notify : Send insufficient-funds notification
+        Notify --> Customer : Payment rejected
+
+    else Funds available
+
+        PP -> Wallet : Hold total amount
+        Wallet --> PP : Funds held
+
+        PP -> State : Initiated -> FundsHeld
+        State --> PP : FundsHeld
+
+        PP -> Record : Record hold
+
+        == Send Payment to Biller ==
+
+        PP -> BI : Send payment request
+        BI -> State : FundsHeld -> SentToBiller
+        State --> BI : SentToBiller
+
+        PP -> Record : Record biller request
+
+        alt ElectroCo / immediate biller confirmation
+
+            BI -> Biller : Submit payment
+            Biller --> BI : Payment confirmed
+
+            BI -> State : SentToBiller -> Completed
+            State --> BI : Completed
+
+            BI -> PP : Payment completed
+
+            PP -> Wallet : Convert hold to final charge
+            Wallet --> PP : Charge completed
+
+            PP -> Record : Record completed payment
+            PP -> Notify : Send success notification
+            Notify --> Customer : Payment successful
+
+        else Biller refuses payment
+
+            BI -> Biller : Submit payment
+            Biller --> BI : Payment refused
+
+            BI -> State : SentToBiller -> Failed
+            State --> BI : Failed
+
+            BI -> PP : Payment failed
+
+            PP -> Wallet : Release held funds
+            Wallet --> PP : Hold released
+
+            PP -> Record : Record failed payment
+            PP -> Notify : Send failure notification
+            Notify --> Customer : Payment failed
+
+        else No answer within timeout
+
+            BI -> Biller : Submit payment
+            Biller --> BI : No response within timeout
+
+            BI -> State : SentToBiller -> Unknown
+            State --> BI : Unknown
+
+            PP -> Record : Record Unknown status
+            PP -> Notify : Notify customer that payment is processing
+            Notify --> Customer : Payment processing / pending
+
+            == Later Resolution of Unknown ==
+
+            alt Biller later confirms
+                Biller -> BI : Later confirmation\n(callback / retry / settlement file)
+                BI -> State : Unknown -> Completed
+                State --> BI : Completed
+
+                BI -> PP : Payment confirmed
+
+                PP -> Wallet : Convert hold to final charge
+                Wallet --> PP : Charge completed
+
+                PP -> Record : Record completed payment
+                PP -> Notify : Send success notification
+                Notify --> Customer : Payment successful
+
+            else Biller later refuses
+                Biller -> BI : Later refusal\n(callback / retry / settlement file)
+                BI -> State : Unknown -> Failed
+                State --> BI : Failed
+
+                BI -> PP : Payment failed
+
+                PP -> Wallet : Release held funds
+                Wallet --> PP : Hold released
+
+                PP -> Record : Record failed payment
+                PP -> Notify : Send failure notification
+                Notify --> Customer : Payment failed
+
+            else Reconciliation finds no payment
+                BI -> PP : Settlement/reconciliation result\nshows payment was not received
+
+                PP -> State : Unknown -> Failed
+                State --> PP : Failed
+
+                PP -> Wallet : Release held funds
+                Wallet --> PP : Hold released
+
+                PP -> Record : Record reconciliation failure
+                PP -> Notify : Send failure notification
+                Notify --> Customer : Payment failed
+
+            end
+        end
+    end
+end
+
+note over BI,Biller
+Biller integration differs by biller:
+- ElectroCo: REST/JSON, fast, immediate confirmation.
+- AquaCo: SOAP/XML, slower (2-4 seconds), may refuse
+  payments above the bill amount.
+- TopUpNet: REST/JSON, initially accepts then sends
+  success/failed callback minutes later.
+- NetCo: daily batch CSV; no live payment response,
+  result arrives in the next day's settlement file.
+The integration layer hides these protocol differences
+from Payment Processing.
+end note
+
+note over State
+Allowed payment lifecycle transitions:
+
+Initiated -> FundsHeld
+Initiated -> Rejected
+FundsHeld -> SentToBiller
+SentToBiller -> Completed
+SentToBiller -> Failed
+SentToBiller -> Unknown
+Unknown -> Completed
+Unknown -> Failed
+end note
+
+@enduml
