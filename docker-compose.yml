@@ -13,5 +13,16 @@ services:
       - sqlserver_data:/var/opt/mssql
     restart: unless-stopped
 
+  application:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: paylink-app
+    ports:
+      - "8080:8080"
+    depends_on:
+      - database
+    restart: unless-stopped
+
 volumes:
   sqlserver_data:
