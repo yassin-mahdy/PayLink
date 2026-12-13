@@ -12,16 +12,31 @@ services:
     volumes:
       - sqlserver_data:/var/opt/mssql
     restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$${MSSQL_SA_PASSWORD}" -C -Q "SELECT 1" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   application:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: paylink-app
+    environment:
+      PAYLINK_DB_HOST: ${PAYLINK_DB_HOST:-database}
+      PAYLINK_DB_PORT: ${PAYLINK_DB_PORT:-1433}
+      PAYLINK_DB_NAME: ${PAYLINK_DB_NAME:-master}
+      PAYLINK_DB_USERNAME: ${PAYLINK_DB_USERNAME:-sa}
+      PAYLINK_DB_PASSWORD: ${MSSQL_SA_PASSWORD}
     ports:
       - "8080:8080"
     depends_on:
-      - database
+      database:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

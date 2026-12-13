@@ -38,7 +38,7 @@ The main priorities are:
   ----------------------- -----------------------------------------------------
   Backend language        Java
   Backend framework       Spring Boot
-  Database                Relational database --- selection to be confirmed
+  Database                Microsoft SQL Server 2022
   API documentation       OpenAPI
   Containerization        Docker
   Multi-container setup   Docker Compose
@@ -262,22 +262,22 @@ organization; it does not imply that every listed file already exists.
 
 ## Getting Started
 
-The repository and DevOps foundation are being set up. The Dockerfile,
-Docker Compose configuration, and CI workflow will be added and verified
-during Phase 1.
+Ensure Docker Engine is running. If you do not already have a local
+`.env` file, copy `.env.example` to `.env` and set a strong
+`MSSQL_SA_PASSWORD` for local development. Do not commit `.env`.
 
-**Setup and run instructions will be added here once the application
-skeleton and container configuration are ready.**
+Docker Compose passes the SQL Server connection settings to the
+application container. In particular, it supplies the `MSSQL_SA_PASSWORD`
+value as `PAYLINK_DB_PASSWORD`; a separate `PAYLINK_DB_PASSWORD` entry in
+`.env` is not needed. The default database name is `master`.
 
-The Phase 1 target is that a teammate can clone the repository and run:
+Start the application and database with:
 
 ``` bash
-docker compose up
+docker compose up --build
 ```
 
-The application and database should start successfully, with the mock
-billers included in the Compose environment as required by the project
-brief.
+The application waits for the database health check before starting.
 
 ## Development Workflow
 
