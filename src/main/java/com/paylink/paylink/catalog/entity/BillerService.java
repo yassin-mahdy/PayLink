@@ -1,12 +1,16 @@
 package com.paylink.paylink.catalog.entity;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 public class BillerService {
 
     private final String code;
     private final BigDecimal minAmount;
     private final BigDecimal maxAmount;
+    private final List<String> requiredFields = new ArrayList<>();
     private boolean active = true;
 
     public BillerService(String code, BigDecimal minAmount, BigDecimal maxAmount) {
@@ -19,6 +23,16 @@ public class BillerService {
         return active
                 && amount.compareTo(minAmount) >= 0
                 && amount.compareTo(maxAmount) <= 0;
+    }
+
+    public void requireField(String name) {
+        requiredFields.add(name);
+    }
+
+    public List<String> missingFields(Map<String, String> values) {
+        return requiredFields.stream()
+                .filter(name -> values.getOrDefault(name, "").isBlank())
+                .toList();
     }
 
     public void disable() {
