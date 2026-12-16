@@ -8,6 +8,7 @@ public record BillerPaymentRequest(
         String billerCode,
         String serviceCode,
         String customerAccount,
+        // The bill amount sent to the biller. It never includes PayLink fees.
         BigDecimal amount,
         Map<String, String> fields) {
 }
