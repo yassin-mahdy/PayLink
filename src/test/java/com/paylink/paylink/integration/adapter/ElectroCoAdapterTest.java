@@ -98,6 +98,38 @@ class ElectroCoAdapterTest {
         assertEquals(BillerOutcome.UNKNOWN, result.outcome());
     }
 
+    @Test
+    void inquireReturnsFailedWhenTheResponseHasNoAmount() {
+        answer("/api/v1/bills/", 200, "{\"meterNumber\":\"12345\"}", 0);
+
+        BillerInquiryResult result = adapter.inquire(
+                new BillerInquiryRequest("ELECTROCO", "ELECTRICITY", "12345", Map.of()));
+
+        assertEquals(BillerOutcome.FAILED, result.outcome());
+        assertEquals("BAD_RESPONSE", result.errorCode());
+    }
+
+    @Test
+    void inquireReturnsFailedWhenTheBillerAnswersWithAnErrorStatus() {
+        answer("/api/v1/bills/", 404, "{\"error\":\"not found\"}", 0);
+
+        BillerInquiryResult result = adapter.inquire(
+                new BillerInquiryRequest("ELECTROCO", "ELECTRICITY", "99999", Map.of()));
+
+        assertEquals(BillerOutcome.FAILED, result.outcome());
+    }
+
+    @Test
+    void inquireReturnsUnknownWhenTheBillerDoesNotAnswerInTime() {
+        answer("/api/v1/bills/", 200, "{\"meterNumber\":\"12345\",\"amount\":\"350.00\"}", 1500);
+
+        BillerInquiryResult result = adapter.inquire(
+                new BillerInquiryRequest("ELECTROCO", "ELECTRICITY", "12345", Map.of()));
+
+        assertEquals(BillerOutcome.UNKNOWN, result.outcome());
+        assertEquals("TIMEOUT", result.errorCode());
+    }
+
     private BillerPaymentRequest paymentRequest() {
         return new BillerPaymentRequest(
                 "PAY-1", "ELECTROCO", "ELECTRICITY", "12345", new BigDecimal("350.00"), Map.of());
