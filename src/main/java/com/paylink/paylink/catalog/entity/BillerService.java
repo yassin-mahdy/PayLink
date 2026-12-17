@@ -39,6 +39,10 @@ public class BillerService {
         active = false;
     }
 
+    public boolean isActive() {
+        return active;
+    }
+
     public String getCode() {
         return code;
     }

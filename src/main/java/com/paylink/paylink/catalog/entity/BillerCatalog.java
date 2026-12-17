@@ -1,6 +1,7 @@
 package com.paylink.paylink.catalog.entity;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,5 +18,15 @@ public class BillerCatalog {
 
     public Optional<BillerService> find(String code) {
         return Optional.ofNullable(billers.get(code));
+    }
+
+    public void disable(String code) {
+        find(code)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown biller code: " + code))
+                .disable();
+    }
+
+    public List<BillerService> activeBillers() {
+        return billers.values().stream().filter(BillerService::isActive).toList();
     }
 }
