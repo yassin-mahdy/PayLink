@@ -1,6 +1,8 @@
 package com.paylink.paylink.catalog.api;
 
-import com.paylink.paylink.catalog.entity.BillerCatalog;
+import com.paylink.paylink.catalog.entity.BillerStore;
+import com.paylink.paylink.catalog.persistence.BillerJpaRepository;
+import com.paylink.paylink.catalog.persistence.JpaBillerStore;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -8,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 public class CatalogConfig {
 
     @Bean
-    BillerCatalog billerCatalog() {
-        return new BillerCatalog();
+    BillerStore billerStore(BillerJpaRepository repository) {
+        return new JpaBillerStore(repository);
     }
 }

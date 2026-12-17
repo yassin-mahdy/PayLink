@@ -46,4 +46,16 @@ public class BillerService {
     public String getCode() {
         return code;
     }
+
+    public BigDecimal getMinAmount() {
+        return minAmount;
+    }
+
+    public BigDecimal getMaxAmount() {
+        return maxAmount;
+    }
+
+    public List<String> getRequiredFields() {
+        return List.copyOf(requiredFields);
+    }
 }

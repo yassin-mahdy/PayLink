@@ -1,6 +1,6 @@
 package com.paylink.paylink.catalog.api;
 
-import com.paylink.paylink.catalog.entity.BillerCatalog;
+import com.paylink.paylink.catalog.entity.BillerStore;
 import com.paylink.paylink.catalog.entity.BillerService;
 import java.math.BigDecimal;
 import java.util.List;
@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Biller Catalog endpoints. The list is kept in memory until the database arrives. */
+/** Biller Catalog endpoints. */
 @RestController
 @RequestMapping("/api/v1/billers")
 public class BillerController {
@@ -26,9 +26,9 @@ public class BillerController {
     public record BillerResponse(String code, boolean active) {
     }
 
-    private final BillerCatalog catalog;
+    private final BillerStore catalog;
 
-    public BillerController(BillerCatalog catalog) {
+    public BillerController(BillerStore catalog) {
         this.catalog = catalog;
     }
 
