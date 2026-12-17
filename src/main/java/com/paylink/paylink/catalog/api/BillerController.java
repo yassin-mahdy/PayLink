@@ -42,8 +42,16 @@ public class BillerController {
     public BillerResponse create(@RequestBody CreateBillerRequest request) {
         if (request.code() == null || request.code().isBlank()
                 || request.minAmount() == null || request.maxAmount() == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "code, minAmount and maxAmount are required");
+            throw badRequest("code, minAmount and maxAmount are required");
+        }
+        if (request.minAmount().signum() < 0
+                || request.maxAmount().signum() <= 0
+                || request.minAmount().compareTo(request.maxAmount()) > 0) {
+            throw badRequest("amount limits must satisfy 0 <= minAmount <= maxAmount and maxAmount > 0");
+        }
+        if (request.requiredFields() != null
+                && request.requiredFields().stream().anyMatch(name -> name == null || name.isBlank())) {
+            throw badRequest("requiredFields must not contain blank names");
         }
         BillerService biller = new BillerService(request.code(), request.minAmount(), request.maxAmount());
         if (request.requiredFields() != null) {
@@ -65,6 +73,10 @@ public class BillerController {
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
         }
+    }
+
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
     private static BillerResponse toResponse(BillerService biller) {
