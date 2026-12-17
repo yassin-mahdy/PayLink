@@ -18,10 +18,26 @@ public class NotificationConfig {
         return (phoneNumber, message) -> LOG.info("SMS to {}: {}", phoneNumber, message);
     }
 
+    /** Temporary: only logs the address and subject until a real email provider is connected. */
+    @Bean
+    EmailGateway emailGateway() {
+        return (address, subject, body) -> LOG.info("Email to {}: {}", address, subject);
+    }
+
+    /** Temporary: only logs the device and title until a real push provider is connected. */
+    @Bean
+    PushGateway pushGateway() {
+        return (deviceToken, title, message) -> LOG.info("Push to {}: {}", deviceToken, title);
+    }
+
+    /** The retry delay setting keeps its name and now applies to all three channels. */
     @Bean
     NotificationSender notificationSender(
-            SmsGateway gateway,
+            SmsGateway smsGateway,
+            EmailGateway emailGateway,
+            PushGateway pushGateway,
             @Value("${paylink.notifications.sms.retry-delay-seconds:5}") long delaySeconds) {
-        return new NotificationSender(gateway, Sleeper.real(), Duration.ofSeconds(delaySeconds));
+        return new NotificationSender(smsGateway, emailGateway, pushGateway, Sleeper.real(),
+                Duration.ofSeconds(delaySeconds));
     }
 }
