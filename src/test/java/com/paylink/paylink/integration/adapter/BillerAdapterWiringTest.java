@@ -14,7 +14,7 @@ class BillerAdapterWiringTest {
 
     @Test
     void factoryFindsElectroCo() {
-        assertEquals(ElectroCoAdapter.class, factory.forBiller(ElectroCoAdapter.BILLER_CODE).getClass());
+        assertEquals(ElectroCoV2Adapter.class, factory.forBiller(ElectroCoV2Adapter.BILLER_CODE).getClass());
     }
 
     @Test
