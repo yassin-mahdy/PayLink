@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -14,6 +15,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Mock TopUpNet (mobile top-up). Answers "accepted" first, then calls PayLink's callback URL later.
@@ -22,6 +25,11 @@ import java.util.regex.Pattern;
  * MODE: success | fail | duplicate (sends the success callback twice, hard case 6) | delay (never answers in time)
  * CALLBACK_URL: where the callback goes (default http://localhost:8080/api/v1/callbacks/topupnet)
  * CALLBACK_DELAY_SECONDS: wait before the callback (default 5; real TopUpNet takes minutes)
+ * CALLBACK_SECRET: key for the callback signature (default dev-callback-secret, same default as the application)
+ *
+ * The callback body matches PayLink's CallbackRequest. The signature is
+ * HMAC-SHA256 (hex) of "paymentReference|externalEventId|status".
+ * The event id is "reference-status", so a repeated callback has the same event id.
  */
 public class MockTopUpNet {
 
@@ -29,6 +37,7 @@ public class MockTopUpNet {
     static final String CALLBACK_URL = System.getenv()
             .getOrDefault("CALLBACK_URL", "http://localhost:8080/api/v1/callbacks/topupnet");
     static final long CALLBACK_DELAY = Long.parseLong(System.getenv().getOrDefault("CALLBACK_DELAY_SECONDS", "5"));
+    static final String CALLBACK_SECRET = System.getenv().getOrDefault("CALLBACK_SECRET", "dev-callback-secret");
 
     static final Map<String, String> TOPUPS = new ConcurrentHashMap<>();
     static final Pattern REFERENCE = Pattern.compile("\"reference\"\\s*:\\s*\"([A-Za-z0-9-]+)\"");
@@ -82,7 +91,12 @@ public class MockTopUpNet {
     }
 
     static void sendCallback(String reference, String status) {
-        String body = "{\"reference\":\"" + reference + "\",\"status\":\"" + status + "\"}";
+        String eventId = reference + "-" + status;
+        String body = "{\"paymentReference\":\"" + reference + "\","
+                + "\"externalEventId\":\"" + eventId + "\","
+                + "\"status\":\"" + status + "\","
+                + "\"billerTransactionReference\":\"TOPUP-" + reference + "\","
+                + "\"signature\":\"" + sign(reference, eventId, status) + "\"}";
         HttpRequest request = HttpRequest.newBuilder(URI.create(CALLBACK_URL))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -94,6 +108,17 @@ public class MockTopUpNet {
             System.out.println("Callback for " + reference + " could not be delivered: " + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    static String sign(String reference, String eventId, String status) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(CALLBACK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String text = reference + "|" + eventId + "|" + status;
+            return HexFormat.of().formatHex(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
         }
     }
 
