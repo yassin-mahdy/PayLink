@@ -16,4 +16,8 @@ public final class MessageTemplates {
     public static String failed(String paymentReference, String reason) {
         return "PayLink: your payment " + paymentReference + " failed. Reason: " + reason;
     }
+
+    public static String unknown(String paymentReference) {
+        return "PayLink: your payment " + paymentReference + " is still being processed. We will tell you the result.";
+    }
 }
