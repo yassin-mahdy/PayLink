@@ -5,8 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -23,11 +21,16 @@ public class CallbackReceiver {
 
     private final byte[] secret;
     private final PaymentOutcomeSink sink;
-    private final Set<String> seenEvents = ConcurrentHashMap.newKeySet();
+    private final CallbackEventStore events;
 
     public CallbackReceiver(String secret, PaymentOutcomeSink sink) {
+        this(secret, sink, new InMemoryCallbackEventStore());
+    }
+
+    public CallbackReceiver(String secret, PaymentOutcomeSink sink, CallbackEventStore events) {
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
         this.sink = sink;
+        this.events = events;
     }
 
     public CallbackResult handle(CallbackRequest request) {
@@ -38,22 +41,20 @@ public class CallbackReceiver {
         if (isBlank(request.paymentReference()) || isBlank(request.externalEventId()) || outcome == null) {
             return CallbackResult.INVALID;
         }
-        if (!seenEvents.add(request.externalEventId())) {
+        if (events.isProcessed(request.externalEventId())) {
             return CallbackResult.DUPLICATE;
         }
-        try {
-            sink.accept(new PaymentOutcome(
-                    request.paymentReference(),
-                    outcome,
-                    request.billerTransactionReference(),
-                    request.errorCode(),
-                    request.message(),
-                    PaymentOutcome.Source.CALLBACK,
-                    request.externalEventId()));
-        } catch (RuntimeException e) {
-            seenEvents.remove(request.externalEventId());
-            throw e;
-        }
+        // The event is recorded only after Payments took the result, so a failure can be retried.
+        // Payments must also ignore an externalEventId it has already handled.
+        sink.accept(new PaymentOutcome(
+                request.paymentReference(),
+                outcome,
+                request.billerTransactionReference(),
+                request.errorCode(),
+                request.message(),
+                PaymentOutcome.Source.CALLBACK,
+                request.externalEventId()));
+        events.markProcessed(request.externalEventId(), request.paymentReference());
         return CallbackResult.ACCEPTED;
     }
 

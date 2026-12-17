@@ -1,5 +1,7 @@
 package com.paylink.paylink.integration.callback;
 
+import com.paylink.paylink.integration.callback.persistence.JpaCallbackEventStore;
+import com.paylink.paylink.integration.callback.persistence.ProcessedCallbackEventRepository;
 import com.paylink.paylink.payments.api.PaymentResultHandler;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,9 +18,15 @@ public class CallbackConfig {
     }
 
     @Bean
+    CallbackEventStore callbackEventStore(ProcessedCallbackEventRepository repository) {
+        return new JpaCallbackEventStore(repository);
+    }
+
+    @Bean
     CallbackReceiver callbackReceiver(
             @Value("${paylink.callbacks.topupnet.secret:dev-callback-secret}") String secret,
-            PaymentOutcomeSink sink) {
-        return new CallbackReceiver(secret, sink);
+            PaymentOutcomeSink sink,
+            CallbackEventStore events) {
+        return new CallbackReceiver(secret, sink, events);
     }
 }
