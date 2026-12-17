@@ -27,3 +27,11 @@ jobs:
 
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco
+          if-no-files-found: warn
