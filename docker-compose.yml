@@ -1,3 +1,7 @@
+# PayLink: application + database + the three mock billers.
+# Start:  docker compose up -d --build
+# Check:  docker compose ps   (every service should become "healthy")
+# Stop:   docker compose down
 
 services:
   database:
@@ -11,17 +15,103 @@ services:
       - "1433:1433"
     volumes:
       - sqlserver_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  mock-electroco:
+    image: eclipse-temurin:21-jdk
+    container_name: paylink-mock-electroco
+    working_dir: /mock
+    volumes:
+      - ./mocks/electroco:/mock:ro
+    command: ["java", "/mock/MockElectroCoV2.java"]
+    environment:
+      MODE: ${ELECTROCO_MODE:-success}
+    ports:
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9001"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  mock-aquaco:
+    image: eclipse-temurin:21-jdk
+    container_name: paylink-mock-aquaco
+    working_dir: /mock
+    volumes:
+      - ./mocks/aquaco:/mock:ro
+    command: ["java", "/mock/MockAquaCo.java"]
+    environment:
+      MODE: ${AQUACO_MODE:-success}
+    ports:
+      - "9002:9002"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9002"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  mock-topupnet:
+    image: eclipse-temurin:21-jdk
+    container_name: paylink-mock-topupnet
+    working_dir: /mock
+    volumes:
+      - ./mocks/topupnet:/mock:ro
+    command: ["java", "/mock/MockTopUpNet.java"]
+    environment:
+      MODE: ${TOPUPNET_MODE:-success}
+      # The mock calls the application back here (hard case 6 uses MODE=duplicate).
+      CALLBACK_URL: http://application:8080/api/v1/callbacks/topupnet
+    ports:
+      - "9003:9003"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9003"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
     restart: unless-stopped
 
   application:
     build:
       context: .
       dockerfile: Dockerfile
+    image: paylink-app:${APP_VERSION:-dev}
     container_name: paylink-app
+    environment:
+      # Biller addresses: service names, not localhost, inside the compose network.
+      PAYLINK_BILLERS_ELECTROCO_BASE_URL: http://mock-electroco:9001
+      PAYLINK_BILLERS_AQUACO_BASE_URL: http://mock-aquaco:9002
+      PAYLINK_BILLERS_TOPUPNET_BASE_URL: http://mock-topupnet:9003
+      # Signing secret for ElectroCo v2. Never in the code: set it in .env.
+      PAYLINK_BILLERS_ELECTROCO_SECRET: ${ELECTROCO_SECRET:-dev-secret}
     ports:
       - "8080:8080"
     depends_on:
-      - database
+      database:
+        condition: service_healthy
+      mock-electroco:
+        condition: service_healthy
+      mock-aquaco:
+        condition: service_healthy
+      mock-topupnet:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
     restart: unless-stopped
 
 volumes:
