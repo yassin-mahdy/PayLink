@@ -1,17 +1,17 @@
 package com.paylink.paylink.catalog.entity;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class BillerService {
 
     private final String code;
     private final BigDecimal minAmount;
     private final BigDecimal maxAmount;
-    private final List<String> requiredFields = new ArrayList<>();
-    private boolean active = true;
+    private final List<String> requiredFields = new CopyOnWriteArrayList<>();
+    private volatile boolean active = true;
 
     public BillerService(String code, BigDecimal minAmount, BigDecimal maxAmount) {
         this.code = code;
