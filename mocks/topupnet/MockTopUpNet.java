@@ -28,7 +28,9 @@ import javax.crypto.spec.SecretKeySpec;
  * CALLBACK_SECRET: key for the callback signature (default dev-callback-secret, same default as the application)
  *
  * The callback body matches PayLink's CallbackRequest. The signature is
- * HMAC-SHA256 (hex) of "paymentReference|externalEventId|status".
+ * HMAC-SHA256 (hex) of every field except the signature, each written as length:value; (a missing
+ * field is written as -;), in this order: paymentReference, externalEventId, status,
+ * billerTransactionReference, errorCode, message.
  * The event id is "reference-status", so a repeated callback has the same event id.
  */
 public class MockTopUpNet {
@@ -92,11 +94,12 @@ public class MockTopUpNet {
 
     static void sendCallback(String reference, String status) {
         String eventId = reference + "-" + status;
+        String transaction = "TOPUP-" + reference;
         String body = "{\"paymentReference\":\"" + reference + "\","
                 + "\"externalEventId\":\"" + eventId + "\","
                 + "\"status\":\"" + status + "\","
                 + "\"billerTransactionReference\":\"TOPUP-" + reference + "\","
-                + "\"signature\":\"" + sign(reference, eventId, status) + "\"}";
+                + "\"signature\":\"" + sign(reference, eventId, status, transaction) + "\"}";
         HttpRequest request = HttpRequest.newBuilder(URI.create(CALLBACK_URL))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -111,12 +114,16 @@ public class MockTopUpNet {
         }
     }
 
-    static String sign(String reference, String eventId, String status) {
+    static String sign(String reference, String eventId, String status, String transaction) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(CALLBACK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            String text = reference + "|" + eventId + "|" + status;
-            return HexFormat.of().formatHex(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+            StringBuilder text = new StringBuilder();
+            // errorCode and message are not sent, so they are signed as missing.
+            for (String field : new String[] {reference, eventId, status, transaction, null, null}) {
+                text.append(field == null ? "-;" : field.length() + ":" + field + ";");
+            }
+            return HexFormat.of().formatHex(mac.doFinal(text.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
