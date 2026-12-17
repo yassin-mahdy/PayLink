@@ -16,11 +16,28 @@ services:
     volumes:
       - sqlserver_data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"IF DB_ID(N'paylink') IS NULL CREATE DATABASE [paylink]; SELECT 1\" || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: paylink-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     restart: unless-stopped
 
   mock-electroco:
@@ -91,6 +108,18 @@ services:
     image: paylink-app:${APP_VERSION:-dev}
     container_name: paylink-app
     environment:
+      # SQL Server
+      PAYLINK_DB_HOST: database
+      PAYLINK_DB_PORT: 1433
+      PAYLINK_DB_NAME: paylink
+      PAYLINK_DB_USERNAME: sa
+      PAYLINK_DB_PASSWORD: ${MSSQL_SA_PASSWORD}
+
+      # RabbitMQ
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: paylink
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       # Biller addresses: service names, not localhost, inside the compose network.
       PAYLINK_BILLERS_ELECTROCO_BASE_URL: http://mock-electroco:9001
       PAYLINK_BILLERS_AQUACO_BASE_URL: http://mock-aquaco:9002
@@ -103,6 +132,8 @@ services:
       - "8080:8080"
     depends_on:
       database:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       mock-electroco:
         condition: service_healthy
