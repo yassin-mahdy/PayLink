@@ -16,9 +16,15 @@ import javax.crypto.spec.SecretKeySpec;
  * The signature covers every field of the callback. Each field is written as length:value, so text
  * cannot be moved from one field to the next without changing the signature.
  * The format is our own mock contract: the Student Brief does not define it (AMB-16).
+ *
+ * An event is taken before Payments sees it, and marked processed only after Payments accepted it.
+ * If Payments refuses, the event is released so the biller can send it again.
  */
 public class CallbackReceiver {
 
+    static final String DEFAULT_BILLER_CODE = "TOPUPNET";
+
+    private final String billerCode;
     private final byte[] secret;
     private final PaymentOutcomeSink sink;
     private final CallbackEventStore events;
@@ -28,6 +34,11 @@ public class CallbackReceiver {
     }
 
     public CallbackReceiver(String secret, PaymentOutcomeSink sink, CallbackEventStore events) {
+        this(DEFAULT_BILLER_CODE, secret, sink, events);
+    }
+
+    public CallbackReceiver(String billerCode, String secret, PaymentOutcomeSink sink, CallbackEventStore events) {
+        this.billerCode = billerCode;
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
         this.sink = sink;
         this.events = events;
@@ -41,20 +52,25 @@ public class CallbackReceiver {
         if (isBlank(request.paymentReference()) || isBlank(request.externalEventId()) || outcome == null) {
             return CallbackResult.INVALID;
         }
-        if (events.isProcessed(request.externalEventId())) {
+        if (!events.tryReserve(billerCode, request.externalEventId(), request.paymentReference())) {
             return CallbackResult.DUPLICATE;
         }
-        // The event is recorded only after Payments took the result, so a failure can be retried.
-        // Payments must also ignore an externalEventId it has already handled.
-        sink.accept(new PaymentOutcome(
-                request.paymentReference(),
-                outcome,
-                request.billerTransactionReference(),
-                request.errorCode(),
-                request.message(),
-                PaymentOutcome.Source.CALLBACK,
-                request.externalEventId()));
-        events.markProcessed(request.externalEventId(), request.paymentReference());
+        try {
+            sink.accept(new PaymentOutcome(
+                    request.paymentReference(),
+                    outcome,
+                    request.billerTransactionReference(),
+                    request.errorCode(),
+                    request.message(),
+                    PaymentOutcome.Source.CALLBACK,
+                    request.externalEventId()));
+        } catch (RuntimeException e) {
+            events.release(billerCode, request.externalEventId());
+            throw e;
+        }
+        // If this fails after Payments took the result, the reservation times out and the biller's
+        // retry reaches Payments again. Payments must ignore an externalEventId it already handled.
+        events.markProcessed(billerCode, request.externalEventId());
         return CallbackResult.ACCEPTED;
     }
 
