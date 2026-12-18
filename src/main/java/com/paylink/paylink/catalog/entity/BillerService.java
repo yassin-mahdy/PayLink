@@ -1,0 +1,61 @@
+package com.paylink.paylink.catalog.entity;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+public class BillerService {
+
+    private final String code;
+    private final BigDecimal minAmount;
+    private final BigDecimal maxAmount;
+    private final List<String> requiredFields = new CopyOnWriteArrayList<>();
+    private volatile boolean active = true;
+
+    public BillerService(String code, BigDecimal minAmount, BigDecimal maxAmount) {
+        this.code = code;
+        this.minAmount = minAmount;
+        this.maxAmount = maxAmount;
+    }
+
+    public boolean accepts(BigDecimal amount) {
+        return active
+                && amount.compareTo(minAmount) >= 0
+                && amount.compareTo(maxAmount) <= 0;
+    }
+
+    public void requireField(String name) {
+        requiredFields.add(name);
+    }
+
+    public List<String> missingFields(Map<String, String> values) {
+        return requiredFields.stream()
+                .filter(name -> values.getOrDefault(name, "").isBlank())
+                .toList();
+    }
+
+    public void disable() {
+        active = false;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public BigDecimal getMinAmount() {
+        return minAmount;
+    }
+
+    public BigDecimal getMaxAmount() {
+        return maxAmount;
+    }
+
+    public List<String> getRequiredFields() {
+        return List.copyOf(requiredFields);
+    }
+}

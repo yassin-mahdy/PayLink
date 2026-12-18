@@ -15,8 +15,8 @@ class CallbackControllerTest {
     private final CallbackController controller = new CallbackController(receiver);
 
     private CallbackRequest signed(String reference, String eventId, String status) {
-        return new CallbackRequest(reference, eventId, status, "TXN-1", null, null,
-                receiver.sign(reference, eventId, status));
+        CallbackRequest unsigned = new CallbackRequest(reference, eventId, status, "TXN-1", null, null, null);
+        return new CallbackRequest(reference, eventId, status, "TXN-1", null, null, receiver.sign(unsigned));
     }
 
     @Test

@@ -15,8 +15,8 @@ class CallbackReceiverTest {
     private final CallbackReceiver receiver = new CallbackReceiver("test-secret", received::add);
 
     private CallbackRequest signed(String reference, String eventId, String status) {
-        return new CallbackRequest(reference, eventId, status, "TXN-1", null, "ok",
-                receiver.sign(reference, eventId, status));
+        CallbackRequest unsigned = new CallbackRequest(reference, eventId, status, "TXN-1", null, "ok", null);
+        return new CallbackRequest(reference, eventId, status, "TXN-1", null, "ok", receiver.sign(unsigned));
     }
 
     @Test
@@ -64,10 +64,11 @@ class CallbackReceiverTest {
     }
 
     @Test
-    void anUnknownStatusIsNeverTreatedAsSuccess() {
-        receiver.handle(signed("PAY-3", "EVT-3", "WHATEVER"));
+    void anUnsupportedStatusIsNeverTreatedAsSuccess() {
+        CallbackResult result = receiver.handle(signed("PAY-3", "EVT-3", "WHATEVER"));
 
-        assertEquals(BillerOutcome.UNKNOWN, received.get(0).outcome());
+        assertEquals(CallbackResult.INVALID, result);
+        assertTrue(received.isEmpty());
     }
 
     @Test
@@ -75,8 +76,9 @@ class CallbackReceiverTest {
         CallbackReceiver failing = new CallbackReceiver("test-secret", outcome -> {
             throw new IllegalStateException("payments down");
         });
+        CallbackRequest unsigned = new CallbackRequest("PAY-4", "EVT-4", "SUCCESS", "TXN-4", null, "ok", null);
         CallbackRequest request = new CallbackRequest("PAY-4", "EVT-4", "SUCCESS", "TXN-4", null, "ok",
-                failing.sign("PAY-4", "EVT-4", "SUCCESS"));
+                failing.sign(unsigned));
 
         assertThrows(IllegalStateException.class, () -> failing.handle(request));
         assertThrows(IllegalStateException.class, () -> failing.handle(request));

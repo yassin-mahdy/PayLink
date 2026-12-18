@@ -12,10 +12,12 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Receives a biller callback (hard case 6).
- * It checks the signature, drops a repeated event, and passes one result to Payments.
+ * It checks the signature, checks the fields, drops a repeated event, and passes one result to Payments.
  * It never touches a payment or a wallet.
  *
- * The signature format is our own mock contract: the Student Brief does not define it (AMB-16).
+ * The signature covers every field of the callback. Each field is written as length:value, so text
+ * cannot be moved from one field to the next without changing the signature.
+ * The format is our own mock contract: the Student Brief does not define it (AMB-16).
  */
 public class CallbackReceiver {
 
@@ -32,13 +34,17 @@ public class CallbackReceiver {
         if (request.signature() == null || !validSignature(request)) {
             return CallbackResult.REJECTED;
         }
+        BillerOutcome outcome = toOutcome(request.status());
+        if (isBlank(request.paymentReference()) || isBlank(request.externalEventId()) || outcome == null) {
+            return CallbackResult.INVALID;
+        }
         if (!seenEvents.add(request.externalEventId())) {
             return CallbackResult.DUPLICATE;
         }
         try {
             sink.accept(new PaymentOutcome(
                     request.paymentReference(),
-                    toOutcome(request.status()),
+                    outcome,
                     request.billerTransactionReference(),
                     request.errorCode(),
                     request.message(),
@@ -51,31 +57,56 @@ public class CallbackReceiver {
         return CallbackResult.ACCEPTED;
     }
 
-    public String sign(String paymentReference, String externalEventId, String status) {
+    /** Signs every field of the request. The signature field itself is ignored. */
+    public String sign(CallbackRequest request) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            String text = paymentReference + "|" + externalEventId + "|" + status;
-            return HexFormat.of().formatHex(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(mac.doFinal(canonical(request).getBytes(StandardCharsets.UTF_8)));
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
     }
 
+    private static String canonical(CallbackRequest request) {
+        StringBuilder text = new StringBuilder();
+        for (String field : new String[] {
+                request.paymentReference(),
+                request.externalEventId(),
+                request.status(),
+                request.billerTransactionReference(),
+                request.errorCode(),
+                request.message()}) {
+            if (field == null) {
+                text.append("-;");
+            } else {
+                text.append(field.length()).append(':').append(field).append(';');
+            }
+        }
+        return text.toString();
+    }
+
     private boolean validSignature(CallbackRequest request) {
-        String expected = sign(request.paymentReference(), request.externalEventId(), request.status());
         return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
+                sign(request).getBytes(StandardCharsets.UTF_8),
                 request.signature().getBytes(StandardCharsets.UTF_8));
     }
 
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /** Only the four known statuses are accepted. Anything else is null, never guessed. */
     private static BillerOutcome toOutcome(String status) {
-        if ("SUCCESS".equals(status)) {
-            return BillerOutcome.SUCCESS;
+        if (status == null) {
+            return null;
         }
-        if ("FAILED".equals(status)) {
-            return BillerOutcome.FAILED;
-        }
-        return BillerOutcome.UNKNOWN;
+        return switch (status) {
+            case "SUCCESS" -> BillerOutcome.SUCCESS;
+            case "FAILED" -> BillerOutcome.FAILED;
+            case "PENDING" -> BillerOutcome.PENDING;
+            case "UNKNOWN" -> BillerOutcome.UNKNOWN;
+            default -> null;
+        };
     }
 }
