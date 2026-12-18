@@ -23,6 +23,8 @@ public interface WalletLedgerEntryRepository extends JpaRepository<WalletLedgerE
 
     List<WalletLedgerEntry> findByPaymentId(Long paymentId);
 
+    Optional<WalletLedgerEntry> findByPaymentIdAndEntryType(Long paymentId, String entryType);
+
     Optional<WalletLedgerEntry> findByAuditId(Long auditId);
 
     List<WalletLedgerEntry> findByEntryGroupId(UUID entryGroupId);
