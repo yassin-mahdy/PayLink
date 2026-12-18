@@ -65,6 +65,11 @@
     		<groupId>org.springframework.boot</groupId>
     		<artifactId>spring-boot-starter-amqp</artifactId>
 		</dependency>
+		<!-- RabbitMQ client and @RabbitListener. The Boot 4.2 amqp starter only brings spring-amqp-client. -->
+		<dependency>
+			<groupId>org.springframework.amqp</groupId>
+			<artifactId>spring-rabbit</artifactId>
+		</dependency>
 
 		<!-- Database persistence -->
 		<dependency>
