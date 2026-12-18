@@ -5,13 +5,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Keeps events in memory only. Used by tests; the application uses the database store. */
 public class InMemoryCallbackEventStore implements CallbackEventStore {
 
     private enum State { PROCESSING, PROCESSED }
 
-    private record Entry(State state, Instant reservedAt) {
+    private record Entry(State state, Instant reservedAt, String reservationToken) {
     }
 
     private final Map<String, Entry> events = new HashMap<>();
@@ -28,31 +30,47 @@ public class InMemoryCallbackEventStore implements CallbackEventStore {
     }
 
     @Override
-    public synchronized boolean tryReserve(String billerCode, String externalEventId, String paymentReference) {
+    public synchronized Optional<String> tryReserve(
+            String billerCode, String externalEventId, String paymentReference) {
         Instant now = clock.instant();
         Entry current = events.get(key(billerCode, externalEventId));
         boolean stale = current != null
                 && current.state() == State.PROCESSING
                 && current.reservedAt().isBefore(now.minus(reservationTimeout));
         if (current == null || stale) {
-            events.put(key(billerCode, externalEventId), new Entry(State.PROCESSING, now));
-            return true;
+            String token = UUID.randomUUID().toString();
+            events.put(key(billerCode, externalEventId), new Entry(State.PROCESSING, now, token));
+            return Optional.of(token);
         }
-        return false;
+        return Optional.empty();
     }
 
     @Override
-    public synchronized void markProcessed(String billerCode, String externalEventId) {
+    public synchronized void markProcessed(
+            String billerCode, String externalEventId, String reservationToken) {
+        if (reservationToken == null) {
+            return;
+        }
         Entry current = events.get(key(billerCode, externalEventId));
-        if (current != null) {
-            events.put(key(billerCode, externalEventId), new Entry(State.PROCESSED, current.reservedAt()));
+        if (current != null
+                && current.state() == State.PROCESSING
+                && reservationToken.equals(current.reservationToken())) {
+            events.put(
+                    key(billerCode, externalEventId),
+                    new Entry(State.PROCESSED, current.reservedAt(), current.reservationToken()));
         }
     }
 
     @Override
-    public synchronized void release(String billerCode, String externalEventId) {
+    public synchronized void release(
+            String billerCode, String externalEventId, String reservationToken) {
+        if (reservationToken == null) {
+            return;
+        }
         Entry current = events.get(key(billerCode, externalEventId));
-        if (current != null && current.state() == State.PROCESSING) {
+        if (current != null
+                && current.state() == State.PROCESSING
+                && reservationToken.equals(current.reservationToken())) {
             events.remove(key(billerCode, externalEventId));
         }
     }

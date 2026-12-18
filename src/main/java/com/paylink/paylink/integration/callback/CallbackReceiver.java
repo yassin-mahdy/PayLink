@@ -52,7 +52,9 @@ public class CallbackReceiver {
         if (isBlank(request.paymentReference()) || isBlank(request.externalEventId()) || outcome == null) {
             return CallbackResult.INVALID;
         }
-        if (!events.tryReserve(billerCode, request.externalEventId(), request.paymentReference())) {
+        String reservationToken = events.tryReserve(billerCode, request.externalEventId(), request.paymentReference())
+                .orElse(null);
+        if (reservationToken == null) {
             return CallbackResult.DUPLICATE;
         }
         try {
@@ -65,12 +67,12 @@ public class CallbackReceiver {
                     PaymentOutcome.Source.CALLBACK,
                     request.externalEventId()));
         } catch (RuntimeException e) {
-            events.release(billerCode, request.externalEventId());
+            events.release(billerCode, request.externalEventId(), reservationToken);
             throw e;
         }
         // If this fails after Payments took the result, the reservation times out and the biller's
         // retry reaches Payments again. Payments must ignore an externalEventId it already handled.
-        events.markProcessed(billerCode, request.externalEventId());
+        events.markProcessed(billerCode, request.externalEventId(), reservationToken);
         return CallbackResult.ACCEPTED;
     }
 
