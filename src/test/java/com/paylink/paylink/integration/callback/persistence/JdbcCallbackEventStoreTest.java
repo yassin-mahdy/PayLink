@@ -29,7 +29,7 @@ class JdbcCallbackEventStoreTest extends CallbackEventStoreContract {
     void createTheTableFromTheMigration() throws IOException {
         jdbc.execute("DROP TABLE IF EXISTS processed_callback_events");
         try (InputStream in = new ClassPathResource(
-                "db/migration/V4__processed_callback_events.sql").getInputStream()) {
+                "db/migration/V5__processed_callback_events.sql").getInputStream()) {
             jdbc.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("DATETIME2", "TIMESTAMP"));
         }
     }
