@@ -1,10 +1,12 @@
 package com.paylink.paylink.integration.callback;
 
 import com.paylink.paylink.integration.callback.persistence.JdbcCallbackEventStore;
+import com.paylink.paylink.payments.api.PaymentResult;
 import com.paylink.paylink.payments.api.PaymentResultHandler;
 import java.time.Clock;
 import java.time.Duration;
-import org.springframework.beans.factory.ObjectProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,10 +15,22 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Configuration
 public class CallbackConfig {
 
-    /** Sends results to the Payments PaymentResultHandler once that bean exists. */
+    private static final Logger LOG = LoggerFactory.getLogger(CallbackConfig.class);
+
     @Bean
-    PaymentOutcomeSink paymentOutcomeSink(ObjectProvider<PaymentResultHandler> handler) {
-        return new PaymentResultHandlerSink(() -> handler.getIfAvailable());
+    PaymentOutcomeSink paymentOutcomeSink(PaymentResultHandler paymentResultHandler) {
+        return outcome -> {
+            LOG.info("Payment outcome from {}: {} {}",
+                    outcome.source(), outcome.paymentReference(), outcome.outcome());
+
+            paymentResultHandler.handle(new PaymentResult(
+                    outcome.paymentReference(),
+                    outcome.externalEventId(),
+                    outcome.outcome(),
+                    outcome.billerTransactionReference(),
+                    outcome.errorCode(),
+                    outcome.message()));
+        };
     }
 
     /** A reservation that was never finished can be taken again after this many minutes. */

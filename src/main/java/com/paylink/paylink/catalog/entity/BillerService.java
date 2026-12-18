@@ -7,6 +7,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 public class BillerService {
 
+    /** Every biller has one service with this code until services are managed separately. */
+    public static final String DEFAULT_SERVICE_CODE = "DEFAULT";
+
     private final String code;
     private final BigDecimal minAmount;
     private final BigDecimal maxAmount;

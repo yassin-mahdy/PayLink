@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.paylink.paylink.accounts.Account;
 import com.paylink.paylink.accounts.AccountRepository;
+import com.paylink.paylink.audit.persistence.AuditLogRepository;
+import com.paylink.paylink.wallet.api.CompletedAgentPayment;
+import com.paylink.paylink.wallet.api.CompletedAgentPaymentResolver;
 import com.paylink.paylink.wallet.api.PaymentReferenceResolver;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -43,6 +46,9 @@ class WalletServiceTest {
 
     @Autowired
     private WalletLedgerEntryRepository ledgerEntryRepository;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
 
     @Autowired
     private WalletBalanceService balanceService;
@@ -326,6 +332,104 @@ class WalletServiceTest {
     }
 
     @Test
+    void agentCommissionCreditsTheAgentWalletAndIsAuditedAgainstThePayment() {
+        Wallet agentWallet = createWallet("AGENT");
+        Wallet customerWallet = createWallet("CUSTOMER");
+        String paymentReference = "PAY-COMMISSION";
+        registerCompletedAgentPayment(paymentReference, agentWallet.getAccount().getId());
+
+        walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), new BigDecimal("1.00"), paymentReference);
+
+        assertBalance(agentWallet, "1.00", "0.00");
+        assertBalance(customerWallet, "0.00", "0.00");
+        WalletLedgerEntry entry = entriesFor(agentWallet).stream()
+                .filter(item -> "AGENT_COMMISSION".equals(item.getEntryType()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(entry.getBalanceBucket()).isEqualTo("AVAILABLE");
+        assertThat(entry.getAmount()).isEqualByComparingTo("1.00");
+        assertThat(entry.getPaymentId()).isEqualTo(paymentId(paymentReference));
+        assertThat(auditLogRepository.findById(entry.getAuditId())).isPresent();
+    }
+
+    @Test
+    void repeatedCommissionIsIdempotentAndConflictingRetriesAreRejected() {
+        Wallet agentWallet = createWallet("AGENT");
+        String paymentReference = "PAY-COMMISSION-DUP";
+        registerCompletedAgentPayment(paymentReference, agentWallet.getAccount().getId());
+
+        walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), new BigDecimal("1.00"), paymentReference);
+        walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), new BigDecimal("1.00"), paymentReference);
+
+        assertThat(entriesFor(agentWallet)).filteredOn(entry -> "AGENT_COMMISSION".equals(entry.getEntryType()))
+                .hasSize(1);
+        assertThatThrownBy(() -> walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), new BigDecimal("1.01"), paymentReference))
+                .isInstanceOf(WalletOperationException.class);
+
+        Wallet differentAgentWallet = createWallet("AGENT");
+        assertThatThrownBy(() -> walletService.creditAgentCommission(
+                differentAgentWallet.getAccount().getId(), new BigDecimal("1.00"), paymentReference))
+                .isInstanceOf(WalletOperationException.class);
+        assertBalance(agentWallet, "1.00", "0.00");
+        assertBalance(differentAgentWallet, "0.00", "0.00");
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCommissionRequestsCreditOnlyOnce() throws Exception {
+        Wallet agentWallet = createWallet("AGENT");
+        Long agentAccountId = agentWallet.getAccount().getId();
+        String paymentReference = "PAY-COMMISSION-CONCURRENT";
+        registerCompletedAgentPayment(paymentReference, agentAccountId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<?> first = executor.submit(() -> awaitCommissionCredit(
+                    agentAccountId, paymentReference, ready, start));
+            Future<?> second = executor.submit(() -> awaitCommissionCredit(
+                    agentAccountId, paymentReference, ready, start));
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+
+            assertThat(entriesFor(agentWallet)).filteredOn(entry -> "AGENT_COMMISSION".equals(entry.getEntryType()))
+                    .hasSize(1);
+            assertBalance(agentWallet, "1.00", "0.00");
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void commissionRequiresAnAgentAccountAndPositiveAmount() {
+        Wallet customerWallet = createWallet("CUSTOMER");
+        Wallet agentWallet = createWallet("AGENT");
+        registerCompletedAgentPayment("PAY-NON-AGENT", customerWallet.getAccount().getId());
+
+        assertThatThrownBy(() -> walletService.creditAgentCommission(
+                customerWallet.getAccount().getId(), BigDecimal.ONE, "PAY-NON-AGENT"))
+                .isInstanceOf(WalletOperationException.class);
+        assertThatThrownBy(() -> walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), BigDecimal.ZERO, "PAY-ZERO-COMMISSION"))
+                .isInstanceOf(WalletOperationException.class);
+        assertThatThrownBy(() -> walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), new BigDecimal("-0.01"), "PAY-NEG-COMMISSION"))
+                .isInstanceOf(WalletOperationException.class);
+        assertThatThrownBy(() -> walletService.creditAgentCommission(
+                agentWallet.getAccount().getId(), BigDecimal.ONE, "PAY-NOT-COMPLETED"))
+                .isInstanceOf(WalletOperationException.class);
+    }
+
+    @Test
     void releaseAndCaptureDoNotChangePreviouslyWrittenLedgerEntries() {
         Wallet wallet = walletWithFunds("100.00");
         walletService.holdFunds(wallet.getId(), new BigDecimal("15.00"), "PAY-HISTORY");
@@ -343,8 +447,12 @@ class WalletServiceTest {
     }
 
     private Wallet createWallet() {
+        return createWallet("CUSTOMER");
+    }
+
+    private Wallet createWallet(String accountType) {
         Account account = accountRepository.save(
-                new Account("CUSTOMER", "BASIC", "ACTIVE", LocalDateTime.now()));
+                new Account(accountType, "BASIC", "ACTIVE", LocalDateTime.now()));
         return walletRepository.save(new Wallet(account, "EGP", LocalDateTime.now()));
     }
 
@@ -371,6 +479,11 @@ class WalletServiceTest {
         return paymentReferenceResolver.resolvePaymentId(reference).orElseThrow();
     }
 
+    private void registerCompletedAgentPayment(String reference, Long agentAccountId) {
+        long paymentId = paymentId(reference);
+        ApplicationTestConfiguration.PAYMENT_AGENT_IDS.put(paymentId, agentAccountId);
+    }
+
     private Optional<WalletOperationException.Reason> attemptConcurrentHold(
             Long walletId, String amount, String reference, CountDownLatch ready, CountDownLatch start)
             throws InterruptedException {
@@ -384,6 +497,18 @@ class WalletServiceTest {
         }
     }
 
+    private void awaitCommissionCredit(
+            Long agentAccountId, String paymentReference, CountDownLatch ready, CountDownLatch start) {
+        ready.countDown();
+        try {
+            start.await();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted before concurrent commission credit", exception);
+        }
+        walletService.creditAgentCommission(agentAccountId, new BigDecimal("1.00"), paymentReference);
+    }
+
     private record LedgerSnapshot(Long id, String bucket, BigDecimal amount, UUID groupId) {
     }
 
@@ -391,6 +516,7 @@ class WalletServiceTest {
     static class ApplicationTestConfiguration {
 
         private static final ConcurrentMap<String, Long> PAYMENT_IDS = new ConcurrentHashMap<>();
+        private static final ConcurrentMap<Long, Long> PAYMENT_AGENT_IDS = new ConcurrentHashMap<>();
         private static final AtomicLong NEXT_PAYMENT_ID = new AtomicLong(1000);
 
         @Bean
@@ -399,6 +525,22 @@ class WalletServiceTest {
             return reference -> reference.startsWith("MISSING")
                     ? Optional.empty()
                     : Optional.of(PAYMENT_IDS.computeIfAbsent(reference, ignored -> NEXT_PAYMENT_ID.getAndIncrement()));
+        }
+
+        @Bean
+        @Primary
+        CompletedAgentPaymentResolver completedAgentPaymentResolver() {
+            return reference -> {
+                if (reference.startsWith("MISSING")) {
+                    return Optional.empty();
+                }
+                Long paymentId = PAYMENT_IDS.computeIfAbsent(
+                        reference, ignored -> NEXT_PAYMENT_ID.getAndIncrement());
+                Long agentAccountId = PAYMENT_AGENT_IDS.get(paymentId);
+                return agentAccountId == null
+                        ? Optional.empty()
+                        : Optional.of(new CompletedAgentPayment(paymentId, agentAccountId));
+            };
         }
     }
 }

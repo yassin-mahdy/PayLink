@@ -1,9 +1,12 @@
 package com.paylink.paylink.wallet;
 
 import com.paylink.paylink.audit.api.AuditLogWriter;
+import com.paylink.paylink.wallet.api.CompletedAgentPayment;
+import com.paylink.paylink.wallet.api.CompletedAgentPaymentResolver;
 import com.paylink.paylink.wallet.api.PaymentReferenceResolver;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -21,13 +24,16 @@ public class WalletServiceImpl implements WalletService {
     private static final String RELEASED = "RELEASED";
     private static final String TOP_UP = "TOP_UP";
     private static final String REFUND = "REFUND";
+    private static final String AGENT_COMMISSION = "AGENT_COMMISSION";
     private static final String WALLET_TOP_UP_ACTION = "WALLET_TOP_UP";
+    private static final String WALLET_AGENT_COMMISSION_ACTION = "WALLET_AGENT_COMMISSION";
 
     private final WalletRepository walletRepository;
     private final WalletHoldRepository holdRepository;
     private final WalletLedgerEntryRepository ledgerEntryRepository;
     private final WalletBalanceService balanceService;
     private final PaymentReferenceResolver paymentReferenceResolver;
+    private final CompletedAgentPaymentResolver completedAgentPaymentResolver;
     private final AuditLogWriter auditLogWriter;
 
     public WalletServiceImpl(
@@ -36,12 +42,14 @@ public class WalletServiceImpl implements WalletService {
             WalletLedgerEntryRepository ledgerEntryRepository,
             WalletBalanceService balanceService,
             PaymentReferenceResolver paymentReferenceResolver,
+            CompletedAgentPaymentResolver completedAgentPaymentResolver,
             AuditLogWriter auditLogWriter) {
         this.walletRepository = walletRepository;
         this.holdRepository = holdRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.balanceService = balanceService;
         this.paymentReferenceResolver = paymentReferenceResolver;
+        this.completedAgentPaymentResolver = completedAgentPaymentResolver;
         this.auditLogWriter = auditLogWriter;
     }
 
@@ -186,6 +194,53 @@ public class WalletServiceImpl implements WalletService {
 
         addLedgerEntry(wallet, null, externalReference, WALLET_TOP_UP_ACTION,
                 "Wallet funding received", UUID.randomUUID(), "AVAILABLE", normalizedAmount, TOP_UP);
+    }
+
+    @Override
+    @Transactional
+    public void creditAgentCommission(Long agentAccountId, BigDecimal amount, String paymentReference) {
+        if (agentAccountId == null || agentAccountId <= 0) {
+            throw operationError(WalletOperationException.Reason.INVALID_AGENT_ACCOUNT,
+                    "Agent account ID must be a positive value");
+        }
+        BigDecimal normalizedAmount = validateAmount(amount);
+        validateReference(paymentReference, PAYMENT_REFERENCE_MAX_LENGTH, "payment reference");
+        CompletedAgentPayment completedPayment = completedAgentPaymentResolver
+                .resolveCompletedAgentPayment(paymentReference)
+                .orElseThrow(() -> operationError(
+                        WalletOperationException.Reason.PAYMENT_NOT_COMPLETED,
+                        "Commission can only be credited for a completed agent payment"));
+        if (!Objects.equals(completedPayment.agentAccountId(), agentAccountId)) {
+            throw operationError(WalletOperationException.Reason.INVALID_AGENT_ACCOUNT,
+                    "Agent account does not match the completed payment");
+        }
+        long paymentId = completedPayment.paymentId();
+
+        Wallet agentWallet = walletRepository.findByAccount_Id(agentAccountId)
+                .orElseThrow(() -> operationError(
+                        WalletOperationException.Reason.WALLET_NOT_FOUND, "Agent account has no wallet"));
+        if (!"AGENT".equals(agentWallet.getAccount().getAccountType())) {
+            throw operationError(WalletOperationException.Reason.INVALID_AGENT_ACCOUNT,
+                    "Commission can only be credited to an AGENT account");
+        }
+        Wallet wallet = lockWallet(agentWallet.getId());
+
+        Optional<WalletLedgerEntry> previousCommission =
+                ledgerEntryRepository.findByPaymentIdAndEntryType(paymentId, AGENT_COMMISSION);
+        if (previousCommission.isPresent()) {
+            WalletLedgerEntry previous = previousCommission.get();
+            if (previous.getWallet().getId().equals(wallet.getId())
+                    && previous.getAmount().compareTo(normalizedAmount) == 0
+                    && "AVAILABLE".equals(previous.getBalanceBucket())) {
+                return;
+            }
+            throw operationError(WalletOperationException.Reason.IDEMPOTENCY_CONFLICT,
+                    "Payment already has an agent commission with conflicting details");
+        }
+
+        addLedgerEntry(wallet, paymentId, paymentReference, WALLET_AGENT_COMMISSION_ACTION,
+                "Agent commission for completed payment", UUID.randomUUID(),
+                "AVAILABLE", normalizedAmount, AGENT_COMMISSION);
     }
 
     @Override
