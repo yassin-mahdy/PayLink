@@ -1,6 +1,7 @@
 package com.paylink.paylink.integration.adapter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.paylink.paylink.integration.api.BillerInquiryRequest;
 import com.paylink.paylink.integration.api.BillerInquiryResult;
@@ -15,7 +16,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.Test;
 class TopUpNetAdapterTest {
 
     private final AtomicInteger postRequests = new AtomicInteger();
+    private final CountDownLatch postReceived = new CountDownLatch(1);
     private HttpServer server;
     private TopUpNetAdapter adapter;
 
@@ -56,11 +60,12 @@ class TopUpNetAdapterTest {
     }
 
     @Test
-    void payReturnsUnknownOnTimeoutAndNeverSendsTheTopUpTwice() {
+    void payReturnsUnknownOnTimeoutAndNeverSendsTheTopUpTwice() throws InterruptedException {
         answer("/api/v1/topups", 200, "{\"status\":\"ACCEPTED\"}", 1500);
 
         BillerPaymentResult result = adapter.pay(paymentRequest());
 
+        assertTrue(postReceived.await(5, TimeUnit.SECONDS), "fake server should receive the POST");
         assertEquals(BillerOutcome.UNKNOWN, result.outcome());
         assertEquals("TIMEOUT", result.errorCode());
         assertEquals(1, postRequests.get());
@@ -96,6 +101,7 @@ class TopUpNetAdapterTest {
         server.createContext(path, exchange -> {
             if (exchange.getRequestMethod().equals("POST")) {
                 postRequests.incrementAndGet();
+                postReceived.countDown();
             }
             pause(delayMillis);
             byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
