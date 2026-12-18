@@ -38,6 +38,11 @@ alt Failed payment can release held funds
 
     Wallet --> PP : Funds released
 
+    PP -> State : Failed -> Refunded
+    State -> Record : Record transition and release cause
+    Record --> State : Updated
+    State --> PP : Refunded
+
     PP -> Record : Update transaction / audit record
     Record --> PP : Updated
 
@@ -58,13 +63,9 @@ The official Section 2.5 lifecycle defines:
 SentToBiller -> Failed
 when the biller refuses the payment.
 
-It does NOT define:
-Failed -> Refunded
-
-Therefore this sequence does not invent
-a Failed -> Refunded state transition.
-The failed payment remains Failed while
-the held funds are released according to FR-12.
+US-12 AC2 defines the follow-up transition:
+Failed -> Refunded after the held funds
+are released to the wallet.
 end note
 
 note over Wallet,Record

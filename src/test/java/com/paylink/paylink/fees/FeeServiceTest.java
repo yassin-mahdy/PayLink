@@ -3,9 +3,11 @@ package com.paylink.paylink.fees;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.paylink.paylink.fees.api.FeeQuote;
+import com.paylink.paylink.fees.api.FeeQuoteService;
+import com.paylink.paylink.fees.api.FeeCalculationException;
 import com.paylink.paylink.fees.api.FeeResult;
 import com.paylink.paylink.fees.api.FeeService;
-import com.paylink.paylink.fees.api.FeeCalculationException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -31,6 +33,9 @@ class FeeServiceTest {
 
     @Autowired
     private FeeService feeService;
+
+    @Autowired
+    private FeeQuoteService feeQuoteService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -193,6 +198,40 @@ class FeeServiceTest {
         FeeResult result = feeService.calculateFee(biller.code(), new BigDecimal("100.00"), null);
 
         assertThat(result.finalCustomerAmount()).isEqualByComparingTo("102.50");
+    }
+
+    @Test
+    void quoteReturnsTheServiceAndFeeRuleUsedByTheCalculation() {
+        BillerFixture biller = createBiller();
+        addFixedRule(biller, new BigDecimal("2.50"), true);
+        Long ruleId = jdbcTemplate.queryForObject(
+                "SELECT fee_rule_id FROM fee_rules WHERE service_id = ? AND rule_scope = 'SERVICE'",
+                Long.class,
+                biller.serviceId());
+
+        FeeQuote quote = feeQuoteService.calculateFeeQuote(
+                biller.code(), "DEFAULT", new BigDecimal("100.00"), null);
+
+        assertThat(quote.serviceId()).isEqualTo(biller.serviceId());
+        assertThat(quote.feeRuleId()).isEqualTo(ruleId);
+        assertThat(quote.result().serviceFee()).isEqualByComparingTo("2.50");
+    }
+
+    @Test
+    void quoteIdentifiesThePromotionRuleWhenPromotionOverridesTheServiceFee() {
+        BillerFixture biller = createBiller();
+        addFixedRule(biller, new BigDecimal("2.50"), true);
+        addPromotion(biller, NOW.minusDays(1), NOW.plusDays(1));
+        Long promotionId = jdbcTemplate.queryForObject(
+                "SELECT fee_rule_id FROM fee_rules WHERE biller_id = ? AND rule_scope = 'BILLER_PROMOTION'",
+                Long.class,
+                biller.billerId());
+
+        FeeQuote quote = feeQuoteService.calculateFeeQuote(
+                biller.code(), "DEFAULT", new BigDecimal("100.00"), null);
+
+        assertThat(quote.feeRuleId()).isEqualTo(promotionId);
+        assertThat(quote.result().serviceFee()).isEqualByComparingTo("0.00");
     }
 
     @Test

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Scope:** Biller Integration / Callbacks (Hard Case 6)
-- **Migration:** `V4__processed_callback_events.sql`
+- **Migration:** `V5__processed_callback_events.sql`
 
 ## Context
 
@@ -21,4 +21,4 @@ In addition, if Worker A's reservation expires and Worker B takes it over, Worke
 
 - Duplicate callbacks are ignored across restarts and concurrent deliveries.
 - A stale worker cannot corrupt a reservation taken over by another worker.
-- Production SQL Server executes `DATETIME2` columns from `V4`; unit tests on H2 translate `DATETIME2` to `TIMESTAMP` when loading the migration SQL.
+- Production SQL Server executes `DATETIME2` columns from `V5`; unit tests on H2 translate `DATETIME2` to `TIMESTAMP` when loading the migration SQL.

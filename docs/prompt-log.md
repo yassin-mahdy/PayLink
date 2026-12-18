@@ -104,6 +104,7 @@ Return the complete revised Functional Requirements section, including the user 
 Claude returned a revised set of 36 user stories, preserving coverage of all 28 functional requirements.
 
 The revised response:
+
 - Removed the unsupported top-up idempotency and missing-key rejection criteria.
 - Corrected the account-upgrade acceptance criterion.
 - Clarified the settlement evidence needed to mark an Unknown payment as Completed.
@@ -407,8 +408,7 @@ Generated a PlantUML use case diagram identifying the proposed external actors a
 
 ### Verdict: Accepted by the team
 
-The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
----
+## The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
 
 ## Prompt Log Entry 6 — Domain Class Diagram
 
@@ -501,8 +501,7 @@ Generated a PlantUML domain class diagram focused on PayLink's business concepts
 
 ### Verdict: Accepted by the team
 
-The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
----
+## The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
 
 ## Prompt Log Entry 7 — Sequence Diagram: Pay a Bill
 
@@ -589,8 +588,7 @@ Generated a PlantUML sequence diagram for the bill-payment flow, covering the ma
 
 ### Verdict: Accepted by the team
 
-The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
----
+## The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
 
 ## Prompt Log Entry 8 — Sequence Diagram: Refund a Failed Payment
 
@@ -678,8 +676,7 @@ Generated a PlantUML sequence diagram focused on releasing held funds after a fa
 
 ### Verdict: Accepted by the team
 
-The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
----
+## The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
 
 ## Prompt Log Entry 9 — Payment State Diagram
 
@@ -785,8 +782,7 @@ Generated a PlantUML payment state machine and a transition validation table ref
 
 ### Verdict: Accepted by the team
 
-The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
----
+## The generated diagram was reviewed and accepted by the team for the Phase 1 Design Pack.
 
 ## Prompt Log Entry 10 — Database ERD: Initial Attempt (Failed)
 
@@ -1291,7 +1287,6 @@ The corrected prompt was used to request a compact but complete PlantUML ERD, ta
 
 Accepted as the corrected ERD-generation prompt. The generated ERD must still be reviewed by the team against the original brief and Requirements Pack before being treated as final. The prompt's table-count target must not override correctness or normalization, and unresolved requirements must remain explicitly identified.
 
-
 ## Prompt Log Entry 12 — Payment State Diagram: Incorrect AI Response
 
 - **Date:** 24 November 2026
@@ -1501,6 +1496,7 @@ Implement the Biller Catalog module using TDD: REST endpoints (`POST /api/v1/bil
 ### Summary of AI response
 
 Generated failing tests before each implementation commit:
+
 - REST endpoints: test `643582a`, code `c276c1d`
 - HTTP-level validation (`0 <= minAmount <= maxAmount`, non-blank required fields): test `5487816`, code `bd582f5`
 - Thread safety in `BillerCatalog`: test `e5724da`, code `eef67a7`
@@ -1551,6 +1547,7 @@ Implement settlement file reconciliation (hard case 7): CSV parser rejecting mal
 ### Summary of AI response
 
 Delivered in TDD pairs:
+
 - Reconciliation logic: test `80c350f`, code `330168b`
 - CSV parser: test `22c638f`, code `fda2a40`
 - Importer: test `0b20771`, code `aa042d2`
@@ -1577,3 +1574,138 @@ Implement retry backoff for SMS, email, and push notifications (hard case 5), co
 ### Verdict: Accepted by the team
 
 All tests pass in CI (`./mvnw clean verify`) with line coverage well above 70% (91.6% under gate rules; `wallet` and `accounts` at 77%).
+
+---
+
+# Phase 2 — Additional AI-Assisted Development Entries
+
+> **Record-keeping note:** The following entries document real Phase 2 work discussed and reviewed during development. Where the original Copilot Agent prompt was not retained verbatim, the prompt is labelled as a reconstructed summary rather than an exact transcript. The verdicts distinguish implemented corrections from review findings that still require a code change.
+
+## Prompt Log Entry 18 — Payment Orchestration, Idempotency, and Wallet Reservation
+
+- **Date:** December 2026 (exact session date not retained)
+- **Author:** Yassin
+- **Stage:** Phase 2 — Payment Processing
+- **Tool:** GitHub Copilot Agent in VS Code (model/version not recorded)
+- **Record type:** Reconstructed prompt summary; not a verbatim transcript.
+
+### Prompt summary
+
+Asked the coding agent to implement the Payments module's payment-creation and orchestration flow using the existing project architecture and requirements. The work covered request validation, biller/catalog lookup, fee quotation, idempotency, wallet reservation, payment lifecycle updates, calling the biller adapter, and handling the returned payment outcome. The agent was instructed to keep biller network calls outside the wallet-reservation database transaction and to use public module APIs rather than reaching into other modules' repositories.
+
+### Review and corrections
+
+The implementation was reviewed against the payment lifecycle and financial-integrity requirements. The resulting flow reserves funds before contacting the biller and performs the external biller call after the reservation transaction has committed. Repeated requests with the same idempotency key return the existing payment result; a different request using the same key is rejected. An uncertain biller result retains the wallet hold rather than releasing funds prematurely.
+
+The implementation was verified at the time with the Maven verification suite. Later recovery work added handling for payments left in intermediate states.
+
+### Verdict: Accepted with implementation follow-up
+
+The orchestration was retained. Recovery behavior and lifecycle edge cases were addressed in subsequent work rather than treating the initial implementation as complete.
+
+## Prompt Log Entry 19 — Recovery of Interrupted Payment Processing
+
+- **Date:** December 2026 (exact session date not retained)
+- **Author:** Yassin
+- **Stage:** Phase 2 — Payment Recovery
+- **Tool:** GitHub Copilot Agent in VS Code (model/version not recorded)
+- **Record type:** Reconstructed prompt summary; not a verbatim transcript.
+
+### Prompt summary
+
+Asked the coding agent to make payment processing recoverable when execution is interrupted after payment creation or while a biller request may already have been sent. The key constraint was that a retry must not submit a second biller payment when the first request may have succeeded or may still be processing.
+
+### Review and corrections
+
+The recovery behavior was refined so that an `Initiated` payment can resume the reservation path safely, while a payment already in `SentToBiller` is not blindly resubmitted. If the outcome cannot be established safely, the payment is treated as `Unknown` and its funds remain held for later status resolution/reconciliation.
+
+This avoids interpreting a network timeout or process interruption as proof that the biller did not receive the request. The conservative handling was preferred over an automatic resubmission that could create a duplicate charge.
+
+### Verification
+
+The focused recovery tests and the full Maven verification suite passed at the recorded checkpoint: 310 tests, with zero failures or errors. Subsequent lifecycle work expanded the test suite.
+
+### Verdict: Fixed and accepted
+
+The initial retry behavior was not allowed to resubmit an uncertain biller payment. The recovery path was revised and covered by tests.
+
+## Prompt Log Entry 20 — Fraud Checks and Chain of Responsibility
+
+- **Date:** December 2026 (exact session date not retained)
+- **Author:** Yassin
+- **Stage:** Phase 2 — Fraud Checks and Design Patterns
+- **Tool:** GitHub Copilot Agent in VS Code (model/version not recorded)
+- **Record type:** Reconstructed prompt summary; not a verbatim transcript.
+
+### Prompt summary
+
+Asked the coding agent to implement fraud/risk checks as a Chain of Responsibility and integrate them into payment processing before wallet funds are reserved. The implementation covered single-payment amount limits, daily limits by account verification level, and velocity-based blocking.
+
+### Review and corrections
+
+The implementation was checked against the ambiguity register. The requirements still contain unresolved interpretation questions concerning whether the daily limit includes fees, the exact velocity-window/count semantics, and the day-boundary/time-zone rule. Those points were not to be silently presented as settled business decisions.
+
+The implementation therefore documents the policy and fails closed when required policy decisions are not configured, rather than pretending that an unapproved interpretation is authoritative. The policy details and open questions are recorded in `docs/fraud-policy.md` and the requirements/ambiguity documentation.
+
+### Verification
+
+The coding agent reported that the full Maven verification suite passed at that checkpoint: 321 tests, with zero failures or errors, and `git diff --check` clean.
+
+### Verdict: Accepted with explicit unresolved assumptions
+
+The Chain of Responsibility structure was retained. Ambiguous business semantics were not treated as confirmed requirements; they remain subject to team/instructor clarification.
+
+## Prompt Log Entry 21 — Payment Lifecycle History and Unknown-Status Re-query
+
+- **Date:** December 2026 (exact session date not retained)
+- **Author:** Yassin
+- **Stage:** Phase 2 — Lifecycle Hardening
+- **Tool:** GitHub Copilot Agent in VS Code (model/version not recorded)
+- **Record type:** Reconstructed prompt summary; not a verbatim transcript.
+
+### Prompt summary
+
+Asked the coding agent to harden payment lifecycle persistence and recovery using the existing database schema. The work included recording each payment state transition with its timestamp and cause, ensuring payment-state and wallet changes remain transactionally consistent, preventing duplicate releases, and re-querying biller status for `Unknown` payments without resubmitting the original payment.
+
+### Review and corrections
+
+The implementation was revised to write lifecycle history in the same transaction as the corresponding state change. Failed outcomes release held funds idempotently, and duplicate outcome handling must not release the same hold twice. Unknown-payment recovery uses the existing read-only biller status APIs and a bounded number of status checks; it does not create another payment submission.
+
+The implementation used the existing schema rather than adding migrations. The recorded re-query schedule interprets the brief's 1-, 5-, and 15-minute intervals as waits between checks; that interpretation should remain documented because the brief does not explicitly define whether those are offsets from the time the payment becomes Unknown or delays between successive checks.
+
+### Verification
+
+The final verification checkpoint reported 328 tests, zero failures, zero errors, and zero skipped tests. `git diff --check` was also clean.
+
+### Verdict: Accepted with a documented timing assumption
+
+Lifecycle history and idempotent failed-payment release were implemented and tested. The re-query timing interpretation remains an assumption rather than a confirmed clarification of the brief.
+
+## Prompt Log Entry 22 — Independent Review of Unknown-Payment Re-query Failure Windows
+
+- **Date:** 18 December 2026
+- **Author:** Yassin
+- **Stage:** Phase 2 — Code Review / Reliability Review
+- **Tool:** ChatGPT — GPT-6 (review of Copilot-generated implementation)
+- **Record type:** Review summary; not a verbatim prompt transcript.
+
+### Prompt summary
+
+Asked for a findings-only review of the payment result handler, payment store, Unknown-payment re-query service, wallet operations, related tests, requirements, schema, and ADR 0006. The review was specifically asked to examine transaction boundaries, wallet idempotency, retry behavior, concurrency, and module ownership.
+
+### Findings and corrections required
+
+The review found two concrete failure windows:
+
+1. **A status-check attempt can consume retry budget without a biller query being made.** The implementation records a pending status-check attempt before calling the read-only biller status endpoint. If the process stops after committing that attempt but before making the request, the pending attempt is counted toward the three-check limit. Repeated crashes could therefore exhaust the budget without actually querying the biller.
+2. **A confirmed outcome can leave a pending status-check attempt behind.** The payment outcome can be committed by the result handler before the status-check attempt is marked complete. If execution stops between those operations, the payment may be final while the attempt remains pending. Conversely, if outcome handling fails, the pending attempt may remain and consume retry budget.
+
+The review did **not** establish a duplicate wallet movement in the examined success/failure paths. Payment-state transitions are conditional, and wallet hold operations use locking and state checks. No changes were made during this findings-only review.
+
+### Proposed correction
+
+Separate an in-flight claim/lease from a completed status-check attempt, allow expired claims to be recovered, and make recording the biller response plus applying the payment outcome recoverable and idempotent. The biller status endpoint is read-only, so repeating a status query is safer than repeating a payment submission.
+
+### Verdict: Findings accepted; implementation correction pending
+
+These are genuine review findings, not completed fixes. They must not be described as resolved until the code is changed and the relevant tests pass. This entry records the review and the corrective action required.
