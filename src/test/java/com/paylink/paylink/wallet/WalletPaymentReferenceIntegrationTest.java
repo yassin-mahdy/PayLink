@@ -5,14 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.paylink.paylink.accounts.Account;
 import com.paylink.paylink.accounts.AccountRepository;
-import com.paylink.paylink.audit.persistence.AuditLogRepository;
 import com.paylink.paylink.wallet.api.PaymentReferenceResolver;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,7 +22,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Uses a minimal H2 payment table and V1-equivalent foreign keys for wallet payment references.
  * This verifies repository/service wiring, not the SQL Server migration or SQL Server behavior.
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:wallet_payment_reference;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+})
+@TestMethodOrder(MethodOrderer.Random.class)
 class WalletPaymentReferenceIntegrationTest {
 
     private static final String PAYMENT_REFERENCE = "PAYMENT-DB-" + UUID.randomUUID();
@@ -43,9 +47,6 @@ class WalletPaymentReferenceIntegrationTest {
 
     @Autowired
     private PaymentReferenceResolver paymentReferenceResolver;
-
-    @Autowired
-    private AuditLogRepository auditLogRepository;
 
     @BeforeEach
     void createPaymentTableAndForeignKeys() {
@@ -74,8 +75,23 @@ class WalletPaymentReferenceIntegrationTest {
 
     @AfterEach
     void removePaymentFixture() {
+        jdbcTemplate.update("""
+                DELETE FROM wallet_ledger_entries
+                WHERE payment_id IN (SELECT payment_id FROM payments)
+                """);
+        jdbcTemplate.update("""
+                DELETE FROM wallet_holds
+                WHERE payment_id IN (SELECT payment_id FROM payments)
+                """);
+        jdbcTemplate.update("""
+                DELETE FROM audit_logs
+                WHERE payment_id IN (SELECT payment_id FROM payments)
+                """);
         jdbcTemplate.execute("ALTER TABLE wallet_ledger_entries DROP CONSTRAINT IF EXISTS CK_test_reject_amount");
-        jdbcTemplate.execute("DROP TABLE payments CASCADE");
+        jdbcTemplate.execute("ALTER TABLE wallet_holds DROP CONSTRAINT IF EXISTS FK_wallet_holds_test_payments");
+        jdbcTemplate.execute("ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS FK_audit_logs_test_payments");
+        jdbcTemplate.execute("ALTER TABLE wallet_ledger_entries DROP CONSTRAINT IF EXISTS FK_wallet_ledger_test_payments");
+        jdbcTemplate.execute("DROP TABLE payments");
     }
 
     @Test
