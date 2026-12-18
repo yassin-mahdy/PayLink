@@ -69,8 +69,16 @@ public class BillerServiceEntity {
         return minimumAmount;
     }
 
+    public void setMinimumAmount(BigDecimal minimumAmount) {
+        this.minimumAmount = minimumAmount;
+    }
+
     public BigDecimal getMaximumAmount() {
         return maximumAmount;
+    }
+
+    public void setMaximumAmount(BigDecimal maximumAmount) {
+        this.maximumAmount = maximumAmount;
     }
 
     public boolean isActive() {

@@ -21,7 +21,7 @@ public class JpaBillerStore implements BillerStore {
     static final String DISABLED = "DISABLED";
     static final String DEFAULT_PROTOCOL = "REST";
     static final String DEFAULT_PROCESSING_MODE = "SYNC";
-    static final String DEFAULT_SERVICE_CODE = BillerService.DEFAULT_SERVICE_CODE;
+    static final String DEFAULT_SERVICE_CODE = "DEFAULT";
     static final String DEFAULT_SERVICE_TYPE = "BILL_PAYMENT";
     static final String DEFAULT_INPUT_TYPE = "TEXT";
 
@@ -41,6 +41,22 @@ public class JpaBillerStore implements BillerStore {
         } catch (DataIntegrityViolationException e) {
             throw alreadyExists(biller.getCode());
         }
+    }
+
+    @Override
+    public void update(BillerService biller) {
+        BillerEntity entity = repository.findByCode(biller.getCode())
+                .orElseThrow(() -> new IllegalArgumentException("Unknown biller code: " + biller.getCode()));
+        BillerServiceEntity service = entity.getServices().stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("Biller has no service: " + entity.getCode()));
+        service.setMinimumAmount(biller.getMinAmount());
+        service.setMaximumAmount(biller.getMaxAmount());
+        service.getInputs().clear();
+        int order = 1;
+        for (String field : new LinkedHashSet<>(biller.getRequiredFields())) {
+            service.addInput(new BillerServiceInputEntity(service, field, field, DEFAULT_INPUT_TYPE, true, order++));
+        }
+        repository.saveAndFlush(entity);
     }
 
     @Override

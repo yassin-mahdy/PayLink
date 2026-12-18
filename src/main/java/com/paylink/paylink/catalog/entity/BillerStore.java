@@ -8,6 +8,8 @@ public interface BillerStore {
 
     void add(BillerService biller);
 
+    void update(BillerService biller);
+
     Optional<BillerService> find(String code);
 
     void disable(String code);
