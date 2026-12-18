@@ -1491,3 +1491,89 @@ The response did not satisfy the requested diagram type. It generated a sequence
 ### Verdict: Rejected
 
 The generated response was rejected as an answer to the Payment State Diagram task because it was the wrong UML diagram type. Its content should not be treated as the required payment state diagram. The state diagram must instead show the lifecycle states and permitted transitions from Section 2.5, while keeping the FR-27 completed-payment refund conflict unresolved.
+
+## Prompt Log Entry 13 — Biller Catalog REST API, Validation, and SQL Persistence
+
+### Prompt
+
+Implement the Biller Catalog module using TDD: REST endpoints (`POST /api/v1/billers`, `GET /api/v1/billers`, `POST /api/v1/billers/{code}/disable`), amount-limit and required-field validation, thread-safe in-memory store for tests, JPA/SQL persistence over the V1 catalog tables, and `BillerCatalogService` for Payments.
+
+### Summary of AI response
+
+Generated failing tests before each implementation commit:
+- REST endpoints: test `643582a`, code `c276c1d`
+- HTTP-level validation (`0 <= minAmount <= maxAmount`, non-blank required fields): test `5487816`, code `bd582f5`
+- Thread safety in `BillerCatalog`: test `e5724da`, code `eef67a7`
+- SQL persistence (`JpaBillerStore`): test `760cd0a`, code `d60a1ae`
+- `BillerCatalogService`: test `cd56191`, code `96084ab`
+
+### Verdict: Accepted with review
+
+The team verified the REST status codes (`201`, `200`, `204`, `400`, `404`, `409`) and SQL round-tripping in `JpaBillerStoreTest`. Because the initial REST contract did not include biller name, protocol, or processing mode, `JpaBillerStore` applies documented defaults pending confirmation from the Payments owner.
+
+## Prompt Log Entry 14 — Adapter and Factory Patterns for Biller Integration
+
+### Prompt
+
+Apply the Adapter and Factory patterns to isolate biller-specific protocols behind `BillerGateway`. Implement `BillerAdapter`, `BillerAdapterFactory`, and adapters for ElectroCo (v1/v2), AquaCo, and TopUpNet, returning `UNKNOWN` on timeout without retrying payment submission.
+
+### Summary of AI response
+
+Designed `BillerAdapter` extending `BillerGateway` with `billerCode()`, and `BillerAdapterFactory` accepting a `List<BillerAdapter>` indexed into a map (throwing `IllegalArgumentException` for unknown codes and `IllegalStateException` on duplicate codes). Kept the factory free of `@Component` initially until concrete adapters existed so Spring startup would not fail.
+
+### Verdict: Accepted with review
+
+Using a `List<BillerAdapter>` instead of `if/else` supports adding new billers (hard case 8) without modifying existing factory logic. Timeout handling intentionally returns `UNKNOWN` rather than `FAILED` (hard case 2) so held funds are not prematurely released and customers are not double-charged.
+
+## Prompt Log Entry 15 — Callback Hardening, JDBC Persistence, and Ownership Tokens
+
+### Prompt
+
+Harden the TopUpNet asynchronous callback endpoint (hard case 6) by signing every field with HMAC-SHA256, preventing duplicate processing across restarts using plain JDBC (migration `V4`), and reserving events before invoking Payments. Update the reservation mechanism with a unique ownership token after PR review.
+
+### Summary of AI response
+
+- Hardening & field tampering tests: `6c6a23d` / `e7409b0` / `6b8e352`
+- Callback endpoint & signing: `ff0fce2` / `6b5e47e` / `d890d48`
+- Plain JDBC store (`V4__processed_callback_events.sql`): used `INSERT` on primary key `(biller_code, event_id)` instead of JPA `save()` so concurrent duplicates cannot turn into an update.
+- Review fix (`f1dc895`): `tryReserve()` returns `Optional<String>` containing a UUID token; `markProcessed()` and `release()` require the matching token while status is `PROCESSING`, and stale takeover issues a new token.
+
+### Verdict: Accepted after review fix
+
+During PR #25 review, a concurrency bug was identified where an expired Worker A could mutate Worker B's reservation. Adding `reservation_token` and tests proving Worker A cannot mark or release a taken-over reservation resolved the issue.
+
+## Prompt Log Entry 16 — Settlement Reconciliation and Discrepancy Persistence
+
+### Prompt
+
+Implement settlement file reconciliation (hard case 7): CSV parser rejecting malformed lines, importer reconciling valid lines, upload endpoint, database persistence of discrepancies (migration `V3`), and a read-only `PaymentStatusLookup` over the `payments` table.
+
+### Summary of AI response
+
+Delivered in TDD pairs:
+- Reconciliation logic: test `80c350f`, code `330168b`
+- CSV parser: test `22c638f`, code `fda2a40`
+- Importer: test `0b20771`, code `aa042d2`
+- Upload endpoint: test `d9c3b31`, code `093da06`
+- Discrepancy persistence (`V3__reconciliation_discrepancies.sql`): test `7943869`, code `9cfb3bd`
+- `JdbcPaymentStatusLookup`: read-only `SELECT current_status FROM payments WHERE payment_reference = ?`, replacing the temporary stub in `SettlementConfig`.
+
+### Verdict: Accepted with review
+
+Note for follow-up: `Rejected` and `Initiated` currently map to `OTHER` in `PaymentStatusLookup`; verify whether the reconciler should treat a settled `Rejected` payment as a discrepancy.
+
+## Prompt Log Entry 17 — Notifications, RabbitMQ Consumer, and Coverage Gate
+
+### Prompt
+
+Implement retry backoff for SMS, email, and push notifications (hard case 5), consume payment events from RabbitMQ as a plain map, and configure JaCoCo to enforce 70% line coverage in CI.
+
+### Summary of AI response
+
+- Backoff & sender wiring: `2977025`/`c5bc588`, `c292407`/`c3d865f`, `d4f994e`/`57675b2`
+- RabbitMQ consumer: `a3f0cb6`/`8374a5c`, `18460e3`, fix `377fcb2`
+- JaCoCo 70% coverage gate: `7767334`
+
+### Verdict: Accepted by the team
+
+All tests pass in CI (`./mvnw clean verify`) with line coverage well above 70% (91.6% under gate rules; `wallet` and `accounts` at 77%).

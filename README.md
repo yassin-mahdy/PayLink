@@ -11,8 +11,7 @@ Project at Cairo University. It covers requirements engineering,
 software design, implementation, testing, and a locally deployed CI/CD
 pipeline.
 
-> **Project status:** Phase 1 --- Requirements, design, and DevOps
-> foundation.
+> **Project status:** Phase 2 --- Implementation, testing, and CI/CD pipeline.
 
 ## Project Overview
 
@@ -36,10 +35,11 @@ The main priorities are:
 
   Area                    Technology
   ----------------------- -----------------------------------------------------
-  Backend language        Java
-  Backend framework       Spring Boot
-  Database                Relational database --- selection to be confirmed
-  API documentation       OpenAPI
+  Backend language        Java 21
+  Backend framework       Spring Boot (Maven)
+  Database                SQL Server (Flyway migrations V1-V4; H2 for unit tests)
+  Messaging               RabbitMQ (Spring AMQP)
+  API documentation       OpenAPI (pending pom.xml addition)
   Containerization        Docker
   Multi-container setup   Docker Compose
   CI/CD                   GitHub Actions
@@ -266,8 +266,20 @@ The repository and DevOps foundation are being set up. The Dockerfile,
 Docker Compose configuration, and CI workflow will be added and verified
 during Phase 1.
 
-**Setup and run instructions will be added here once the application
-skeleton and container configuration are ready.**
+Run the full test suite and JaCoCo coverage check locally:
+
+```bash
+./mvnw clean verify
+```
+
+Start the full stack (application, SQL Server, RabbitMQ, and mock billers):
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+For deployment, health checks, and rollback details, see `docs/deployment.md`. For design patterns and TDD evidence, see `docs/design-patterns-and-tdd.md`.
 
 The Phase 1 target is that a teammate can clone the repository and run:
 
