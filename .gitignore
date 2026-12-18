@@ -16,3 +16,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+effective-pom
+paylink-latest.zip
+.claude/
