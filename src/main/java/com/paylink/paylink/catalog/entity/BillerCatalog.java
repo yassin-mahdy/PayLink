@@ -21,6 +21,13 @@ public class BillerCatalog implements BillerStore {
     }
 
     @Override
+    public synchronized void update(BillerService biller) {
+        BillerService existing = find(biller.getCode())
+                .orElseThrow(() -> new IllegalArgumentException("Unknown biller code: " + biller.getCode()));
+        existing.update(biller.getMinAmount(), biller.getMaxAmount(), biller.getRequiredFields());
+    }
+
+    @Override
     public synchronized Optional<BillerService> find(String code) {
         return Optional.ofNullable(billers.get(code));
     }

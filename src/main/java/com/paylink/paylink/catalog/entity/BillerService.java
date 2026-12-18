@@ -11,8 +11,8 @@ public class BillerService {
     public static final String DEFAULT_SERVICE_CODE = "DEFAULT";
 
     private final String code;
-    private final BigDecimal minAmount;
-    private final BigDecimal maxAmount;
+    private volatile BigDecimal minAmount;
+    private volatile BigDecimal maxAmount;
     private final List<String> requiredFields = new CopyOnWriteArrayList<>();
     private volatile boolean active = true;
 
@@ -30,6 +30,15 @@ public class BillerService {
 
     public void requireField(String name) {
         requiredFields.add(name);
+    }
+
+    public void update(BigDecimal minAmount, BigDecimal maxAmount, List<String> newRequiredFields) {
+        this.minAmount = minAmount;
+        this.maxAmount = maxAmount;
+        this.requiredFields.clear();
+        if (newRequiredFields != null) {
+            this.requiredFields.addAll(newRequiredFields);
+        }
     }
 
     public List<String> missingFields(Map<String, String> values) {
