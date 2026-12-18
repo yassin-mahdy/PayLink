@@ -1,7 +1,7 @@
 package com.paylink.paylink.integration.callback;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,34 +34,34 @@ public abstract class CallbackEventStoreContract {
 
     @Test
     public void theFirstReservationWinsAndTheSecondIsRefused() {
-        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isPresent());
 
-        assertFalse(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isEmpty());
     }
 
     @Test
     public void theSameEventIdFromAnotherBillerIsADifferentEvent() {
-        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isPresent());
 
-        assertTrue(store.tryReserve("AQUACO", "EVT-1", "PAY-2"));
+        assertTrue(store.tryReserve("AQUACO", "EVT-1", "PAY-2").isPresent());
     }
 
     @Test
     public void aProcessedEventStaysTakenForGood() {
-        store.tryReserve("TOPUPNET", "EVT-1", "PAY-1");
-        store.markProcessed("TOPUPNET", "EVT-1");
+        String token = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+        store.markProcessed("TOPUPNET", "EVT-1", token);
 
         clock.advance(Duration.ofHours(1));
 
-        assertFalse(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isEmpty());
     }
 
     @Test
     public void aReleasedEventCanBeReservedAgain() {
-        store.tryReserve("TOPUPNET", "EVT-1", "PAY-1");
-        store.release("TOPUPNET", "EVT-1");
+        String token = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+        store.release("TOPUPNET", "EVT-1", token);
 
-        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isPresent());
     }
 
     @Test
@@ -69,27 +70,53 @@ public abstract class CallbackEventStoreContract {
 
         clock.advance(Duration.ofMinutes(4));
 
-        assertFalse(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isEmpty());
     }
 
     @Test
-    public void aReservationNeverFinishedCanBeTakenOverOnce() {
-        store.tryReserve("TOPUPNET", "EVT-1", "PAY-1");
+    public void aReservationNeverFinishedCanBeTakenOverOnceWithANewToken() {
+        String firstToken = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
 
         clock.advance(Duration.ofMinutes(6));
 
-        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
-        assertFalse(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        String secondToken = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+        assertNotEquals(firstToken, secondToken);
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isEmpty());
+    }
+
+    @Test
+    public void staleWorkerCannotMarkTakenOverReservationAsProcessed() {
+        String workerAToken = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+        clock.advance(Duration.ofMinutes(6));
+        store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+
+        store.markProcessed("TOPUPNET", "EVT-1", workerAToken);
+
+        // Because the event must still be PROCESSING (owned by Worker B), it can be taken over again after timeout.
+        clock.advance(Duration.ofMinutes(6));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isPresent());
+    }
+
+    @Test
+    public void staleWorkerCannotReleaseTakenOverReservation() {
+        String workerAToken = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+        clock.advance(Duration.ofMinutes(6));
+        store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+
+        store.release("TOPUPNET", "EVT-1", workerAToken);
+
+        // Worker B's reservation must still be active.
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isEmpty());
     }
 
     @Test
     public void releasingAProcessedEventDoesNotForgetIt() {
-        store.tryReserve("TOPUPNET", "EVT-1", "PAY-1");
-        store.markProcessed("TOPUPNET", "EVT-1");
+        String token = store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").orElseThrow();
+        store.markProcessed("TOPUPNET", "EVT-1", token);
 
-        store.release("TOPUPNET", "EVT-1");
+        store.release("TOPUPNET", "EVT-1", token);
 
-        assertFalse(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1"));
+        assertTrue(store.tryReserve("TOPUPNET", "EVT-1", "PAY-1").isEmpty());
     }
 
     @Test
@@ -98,7 +125,7 @@ public abstract class CallbackEventStoreContract {
         ExecutorService pool = Executors.newFixedThreadPool(copies);
         CountDownLatch ready = new CountDownLatch(copies);
         CountDownLatch go = new CountDownLatch(1);
-        List<Future<Boolean>> results = new ArrayList<>();
+        List<Future<Optional<String>>> results = new ArrayList<>();
         for (int i = 0; i < copies; i++) {
             results.add(pool.submit(() -> {
                 ready.countDown();
@@ -109,8 +136,8 @@ public abstract class CallbackEventStoreContract {
         ready.await();
         go.countDown();
         int winners = 0;
-        for (Future<Boolean> result : results) {
-            if (result.get(30, TimeUnit.SECONDS)) {
+        for (Future<Optional<String>> result : results) {
+            if (result.get(30, TimeUnit.SECONDS).isPresent()) {
                 winners++;
             }
         }

@@ -41,11 +41,11 @@ class JdbcCallbackEventStoreTest extends CallbackEventStoreContract {
 
     @org.junit.jupiter.api.Test
     void aNewStoreOverTheSameTablesStillKnowsTheEvent() {
-        store.tryReserve("TOPUPNET", "EVT-R", "PAY-1");
-        store.markProcessed("TOPUPNET", "EVT-R");
+        String token = store.tryReserve("TOPUPNET", "EVT-R", "PAY-1").orElseThrow();
+        store.markProcessed("TOPUPNET", "EVT-R", token);
 
         CallbackEventStore afterRestart = newStore(clock, timeout);
 
-        org.junit.jupiter.api.Assertions.assertFalse(afterRestart.tryReserve("TOPUPNET", "EVT-R", "PAY-1"));
+        org.junit.jupiter.api.Assertions.assertTrue(afterRestart.tryReserve("TOPUPNET", "EVT-R", "PAY-1").isEmpty());
     }
 }

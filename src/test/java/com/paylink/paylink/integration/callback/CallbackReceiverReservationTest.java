@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class CallbackReceiverReservationTest {
@@ -14,23 +15,23 @@ class CallbackReceiverReservationTest {
         return new CallbackRequest("PAY-1", eventId, "SUCCESS", "TXN-1", null, "ok", receiver.sign(unsigned));
     }
 
-    /** A store that only writes down which calls were made. */
+    /** A store that only writes down which calls were made and with which token. */
     private static CallbackEventStore recording(List<String> calls) {
         return new CallbackEventStore() {
             @Override
-            public boolean tryReserve(String billerCode, String externalEventId, String paymentReference) {
+            public Optional<String> tryReserve(String billerCode, String externalEventId, String paymentReference) {
                 calls.add("reserve");
-                return true;
+                return Optional.of("tok-1");
             }
 
             @Override
-            public void markProcessed(String billerCode, String externalEventId) {
-                calls.add("processed");
+            public void markProcessed(String billerCode, String externalEventId, String reservationToken) {
+                calls.add("processed:" + reservationToken);
             }
 
             @Override
-            public void release(String billerCode, String externalEventId) {
-                calls.add("release");
+            public void release(String billerCode, String externalEventId, String reservationToken) {
+                calls.add("release:" + reservationToken);
             }
         };
     }
@@ -44,7 +45,7 @@ class CallbackReceiverReservationTest {
         CallbackResult result = receiver.handle(signed(receiver, "EVT-1"));
 
         assertEquals(CallbackResult.ACCEPTED, result);
-        assertEquals(List.of("reserve", "payments", "processed"), calls);
+        assertEquals(List.of("reserve", "payments", "processed:tok-1"), calls);
     }
 
     @Test
@@ -57,7 +58,7 @@ class CallbackReceiverReservationTest {
 
         assertThrows(IllegalStateException.class, () -> receiver.handle(request));
 
-        assertEquals(List.of("reserve", "release"), calls);
+        assertEquals(List.of("reserve", "release:tok-1"), calls);
     }
 
     @Test
