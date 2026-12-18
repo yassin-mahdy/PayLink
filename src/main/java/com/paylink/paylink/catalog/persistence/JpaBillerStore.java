@@ -21,7 +21,7 @@ public class JpaBillerStore implements BillerStore {
     static final String DISABLED = "DISABLED";
     static final String DEFAULT_PROTOCOL = "REST";
     static final String DEFAULT_PROCESSING_MODE = "SYNC";
-    static final String DEFAULT_SERVICE_CODE = "DEFAULT";
+    static final String DEFAULT_SERVICE_CODE = BillerService.DEFAULT_SERVICE_CODE;
     static final String DEFAULT_SERVICE_TYPE = "BILL_PAYMENT";
     static final String DEFAULT_INPUT_TYPE = "TEXT";
 
