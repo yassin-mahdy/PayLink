@@ -4,10 +4,12 @@ public class WalletOperationException extends RuntimeException {
 
     public enum Reason {
         INVALID_WALLET_ID,
+        INVALID_AGENT_ACCOUNT,
         INVALID_AMOUNT,
         INVALID_REFERENCE,
         WALLET_NOT_FOUND,
         PAYMENT_NOT_FOUND,
+        PAYMENT_NOT_COMPLETED,
         HOLD_NOT_FOUND,
         INSUFFICIENT_FUNDS,
         INVALID_HOLD_STATE,

@@ -1,5 +1,7 @@
 package com.paylink.paylink.integration.callback;
 
+import com.paylink.paylink.payments.api.PaymentResult;
+import com.paylink.paylink.payments.api.PaymentResultHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,11 +13,19 @@ public class CallbackConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(CallbackConfig.class);
 
-    /** Temporary: logs the result until Payments publishes PaymentResultHandler. */
     @Bean
-    PaymentOutcomeSink paymentOutcomeSink() {
-        return outcome -> LOG.info("Payment outcome from {}: {} {}",
-                outcome.source(), outcome.paymentReference(), outcome.outcome());
+    PaymentOutcomeSink paymentOutcomeSink(PaymentResultHandler paymentResultHandler) {
+        return outcome -> {
+            LOG.info("Payment outcome from {}: {} {}",
+                    outcome.source(), outcome.paymentReference(), outcome.outcome());
+            paymentResultHandler.handle(new PaymentResult(
+                    outcome.paymentReference(),
+                    outcome.externalEventId(),
+                    outcome.outcome(),
+                    outcome.billerTransactionReference(),
+                    outcome.errorCode(),
+                    outcome.message()));
+        };
     }
 
     @Bean

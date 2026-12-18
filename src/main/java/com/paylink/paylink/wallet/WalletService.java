@@ -14,5 +14,11 @@ public interface WalletService {
 
     void fundWallet(Long walletId, BigDecimal amount, String externalReference);
 
+    /**
+     * Credits an agent's available wallet balance for a completed payment.
+     * Payment Processing must call this only after the payment reaches Completed.
+     */
+    void creditAgentCommission(Long agentAccountId, BigDecimal amount, String paymentReference);
+
     BigDecimal getAvailableBalance(Long walletId);
 }
