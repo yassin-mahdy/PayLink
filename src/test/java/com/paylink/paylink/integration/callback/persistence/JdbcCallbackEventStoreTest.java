@@ -2,16 +2,21 @@ package com.paylink.paylink.integration.callback.persistence;
 
 import com.paylink.paylink.integration.callback.CallbackEventStore;
 import com.paylink.paylink.integration.callback.CallbackEventStoreContract;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The same rules as the in-memory store, on the real database tables. The data lives in the
- * database and not in the object, so a new store over the same tables is what a restart looks like.
+ * The same rules as the in-memory store, on the real database table. The table is built from the
+ * Flyway migration file itself, so the test checks the SQL that production will run. The data lives
+ * in the database and not in the object, so a new store over the same table is what a restart looks like.
  */
 @SpringBootTest
 class JdbcCallbackEventStoreTest extends CallbackEventStoreContract {
@@ -19,9 +24,14 @@ class JdbcCallbackEventStoreTest extends CallbackEventStoreContract {
     @Autowired
     private JdbcTemplate jdbc;
 
+    // H2 has no DATETIME2 (SQL Server only), so the test builds the table with TIMESTAMP.
     @BeforeEach
-    void emptyTheTable() {
-        jdbc.update("DELETE FROM processed_callback_events");
+    void createTheTableFromTheMigration() throws IOException {
+        jdbc.execute("DROP TABLE IF EXISTS processed_callback_events");
+        try (InputStream in = new ClassPathResource(
+                "db/migration/V4__processed_callback_events.sql").getInputStream()) {
+            jdbc.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("DATETIME2", "TIMESTAMP"));
+        }
     }
 
     @Override
