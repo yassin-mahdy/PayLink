@@ -116,7 +116,35 @@
 							<goal>report</goal>
 						</goals>
 					</execution>
-				</executions>
+				<execution>
+                                                <id>check</id>
+                                                <phase>verify</phase>
+                                                <goals>
+                                                        <goal>check</goal>
+                                                </goals>
+                                                <configuration>
+                                                        <!-- TEMPORARY excludes: accounts and wallet have no tests yet.
+                                                             The Payments owner removes them when the wallet tests are added. -->
+                                                        <excludes>
+                                                                <exclude>com/paylink/paylink/PaylinkApplication.class</exclude>
+                                                                <exclude>com/paylink/paylink/accounts/**</exclude>
+                                                                <exclude>com/paylink/paylink/wallet/**</exclude>
+                                                        </excludes>
+                                                        <rules>
+                                                                <rule>
+                                                                        <element>BUNDLE</element>
+                                                                        <limits>
+                                                                                <limit>
+                                                                                        <counter>LINE</counter>
+                                                                                        <value>COVEREDRATIO</value>
+                                                                                        <minimum>0.70</minimum>
+                                                                                </limit>
+                                                                        </limits>
+                                                                </rule>
+                                                        </rules>
+                                                </configuration>
+                                        </execution>
+                                </executions>
 			</plugin>
 		</plugins>
 	</build>
