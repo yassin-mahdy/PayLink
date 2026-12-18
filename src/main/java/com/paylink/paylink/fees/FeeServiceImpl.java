@@ -1,8 +1,9 @@
 package com.paylink.paylink.fees;
 
 import com.paylink.paylink.fees.api.FeeCalculationException;
+import com.paylink.paylink.fees.api.FeeQuote;
+import com.paylink.paylink.fees.api.FeeQuoteService;
 import com.paylink.paylink.fees.api.FeeResult;
-import com.paylink.paylink.fees.api.FeeService;
 import com.paylink.paylink.fees.persistence.BillerServiceLookup;
 import com.paylink.paylink.fees.persistence.BillerServiceReference;
 import com.paylink.paylink.fees.persistence.FeeRule;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class FeeServiceImpl implements FeeService {
+public class FeeServiceImpl implements FeeQuoteService {
 
     private static final BigDecimal MAX_AMOUNT = new BigDecimal("99999999999999999.99");
     private static final BigDecimal COMMISSION_RATE = new BigDecimal("0.40");
@@ -65,8 +66,7 @@ public class FeeServiceImpl implements FeeService {
             throw feeError(FeeCalculationException.Reason.AMBIGUOUS_FEE_RULE,
                     "Biller has multiple active services but fee calculation identifies only the biller");
         }
-        return calculateForService(
-                normalizedBillerCode, services.get(0), billAmount, agentId);
+        return calculateForService(normalizedBillerCode, services.get(0), billAmount, agentId).result();
     }
 
     @Override
@@ -86,10 +86,30 @@ public class FeeServiceImpl implements FeeService {
                     "Multiple active services match " + normalizedServiceCode
                             + " for biller: " + normalizedBillerCode);
         }
+        return calculateForService(normalizedBillerCode, services.get(0), billAmount, agentId).result();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FeeQuote calculateFeeQuote(
+            String billerCode, String serviceCode, BigDecimal billAmount, Long agentId) {
+        String normalizedBillerCode = validateBillerCode(billerCode);
+        String normalizedServiceCode = validateServiceCode(serviceCode);
+        List<BillerServiceReference> services =
+                billerServiceLookup.findActiveServices(normalizedBillerCode, normalizedServiceCode);
+        if (services.isEmpty()) {
+            throw feeError(FeeCalculationException.Reason.SERVICE_NOT_FOUND,
+                    "No active service " + normalizedServiceCode + " exists for biller: " + normalizedBillerCode);
+        }
+        if (services.size() > 1) {
+            throw feeError(FeeCalculationException.Reason.AMBIGUOUS_FEE_RULE,
+                    "Multiple active services match " + normalizedServiceCode
+                            + " for biller: " + normalizedBillerCode);
+        }
         return calculateForService(normalizedBillerCode, services.get(0), billAmount, agentId);
     }
 
-    private FeeResult calculateForService(
+    private FeeQuote calculateForService(
             String billerCode, BillerServiceReference service, BigDecimal billAmount, Long agentId) {
         BigDecimal normalizedBillAmount = validateBillAmount(billAmount);
         if (agentId != null && agentId <= 0) {
@@ -140,8 +160,10 @@ public class FeeServiceImpl implements FeeService {
             throw feeError(FeeCalculationException.Reason.AMBIGUOUS_FEE_RULE,
                     "More than one biller promotion is active");
         }
+        Long appliedRuleId = serviceRule.getId();
         if (!activePromotions.isEmpty()) {
             serviceFee = BigDecimal.ZERO.setScale(2);
+            appliedRuleId = activePromotions.get(0).getId();
         }
 
         // Commission is also rounded HALF_UP to the two-decimal monetary scale.
@@ -153,7 +175,10 @@ public class FeeServiceImpl implements FeeService {
             throw feeError(FeeCalculationException.Reason.FINAL_AMOUNT_OVERFLOW,
                     "Final customer amount exceeds the DECIMAL(19,2) limit");
         }
-        return new FeeResult(serviceFee, commission, total);
+        return new FeeQuote(
+                service.serviceId(),
+                appliedRuleId,
+                new FeeResult(serviceFee, commission, total));
     }
 
     private static String validateBillerCode(String billerCode) {

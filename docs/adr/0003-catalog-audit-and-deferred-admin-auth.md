@@ -1,6 +1,6 @@
 # ADR 0003: Catalog Audit Logging and Deferred Admin Authorization
 
-- **Status:** Accepted (pending A confirmation on auth)
+- **Status:** Accepted with deferred security work (pending A confirmation on auth)
 - **Scope:** Biller Catalog (`US-06`, `US-07`)
 
 ## Context
@@ -17,3 +17,9 @@
 
 - Catalog updates, details retrieval, and audit traceability are complete without introducing uncoordinated security configuration into shared `pom.xml`.
 - Before production deployment, admin endpoints must be protected by role-based authorization.
+
+## Security Limitation and Follow-up
+
+Admin authorization is not implemented as part of this decision. Consequently, the catalog administration endpoints must not be considered production-ready or exposed to untrusted users until authentication and role-based authorization are implemented.
+
+This is a known outstanding security requirement, not a completed acceptance criterion. The implementation must be revisited when the authentication and authorization requirements are finalized.

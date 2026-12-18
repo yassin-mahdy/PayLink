@@ -30,6 +30,21 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
         this(jdbcTemplate, walletService, Clock.systemUTC());
     }
 
+    private static String resultReason(PaymentResult result, String defaultReason) {
+        boolean hasCode = result.errorCode() != null && !result.errorCode().isBlank();
+        boolean hasMessage = result.message() != null && !result.message().isBlank();
+        if (hasCode && hasMessage) {
+            return historyReason(result.errorCode().trim() + ": " + result.message().trim(), defaultReason);
+        }
+        if (hasMessage) {
+            return historyReason(result.message().trim(), defaultReason);
+        }
+        if (hasCode) {
+            return historyReason(result.errorCode().trim(), defaultReason);
+        }
+        return defaultReason;
+    }
+
     JdbcPaymentResultHandler(JdbcTemplate jdbcTemplate, WalletService walletService, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.walletService = walletService;
@@ -39,6 +54,21 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
     @Override
     @Transactional
     public void handle(PaymentResult result) {
+        process(result);
+    }
+
+    @Override
+    @Transactional
+    public void handleStatusRequeryResult(PaymentResult result, int attemptNumber) {
+        validateResult(result);
+        if (result.outcome() != BillerOutcome.SUCCESS && result.outcome() != BillerOutcome.FAILED) {
+            throw new IllegalArgumentException("A status re-query result must be confirmed");
+        }
+        process(result);
+        completeStatusRequeryAttempt(result, attemptNumber);
+    }
+
+    private void process(PaymentResult result) {
         validateResult(result);
 
         Optional<PaymentSnapshot> snapshot = findPayment(result.paymentReference());
@@ -50,10 +80,35 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
         switch (result.outcome()) {
             case SUCCESS -> handleSuccess(payment, result);
             case FAILED -> handleFailed(payment, result);
-            case UNKNOWN -> handleUnknown(payment);
+            case UNKNOWN -> handleUnknown(payment, result);
             case PENDING -> {
                 // PENDING is an uncertain in-flight acknowledgement, not a confirmed outcome.
             }
+        }
+    }
+
+    private void completeStatusRequeryAttempt(PaymentResult result, int attemptNumber) {
+        String outcome = result.outcome().name();
+        int rows = jdbcTemplate.update("""
+                UPDATE payment_attempts
+                SET attempt_outcome = ?, responded_at = COALESCE(responded_at, ?),
+                    claim_expires_at = NULL
+                WHERE payment_id = (
+                    SELECT payment_id FROM payments WHERE payment_reference = ?
+                )
+                  AND attempt_number = ? AND attempt_kind = 'STATUS_CHECK'
+                  AND attempt_outcome IN (?, ?)
+                """,
+                outcome,
+                LocalDateTime.now(clock),
+                result.paymentReference(),
+                attemptNumber,
+                "RESPONSE_" + outcome,
+                outcome);
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Confirmed status-check attempt could not be completed for payment "
+                            + result.paymentReference());
         }
     }
 
@@ -63,7 +118,9 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
         }
 
         LocalDateTime now = LocalDateTime.now(clock);
-        if (transitionCompleted(result.paymentReference(), now) != 1) {
+        int transitioned = transitionCompleted(
+                result.paymentReference(), now, resultReason(result, "Biller confirmed payment"));
+        if (transitioned != 1) {
             return;
         }
 
@@ -89,13 +146,21 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
         }
 
         walletService.releaseHeldFunds(result.paymentReference());
+        if (transitionRefunded(
+                result.paymentReference(),
+                "Held funds released after: " + failureReason(result),
+                now) != 1) {
+            throw new IllegalStateException(
+                    "Payment " + result.paymentReference() + " could not transition from Failed to Refunded");
+        }
     }
 
-    private void handleUnknown(PaymentSnapshot payment) {
+    private void handleUnknown(PaymentSnapshot payment, PaymentResult result) {
         if (!SENT_TO_BILLER.equals(payment.currentStatus())) {
             return;
         }
-        transitionUnknown(payment.paymentReference(), LocalDateTime.now(clock));
+        String reason = resultReason(result, "Biller outcome is uncertain");
+        transitionUnknown(payment.paymentReference(), LocalDateTime.now(clock), reason);
     }
 
     protected Optional<PaymentSnapshot> findPayment(String paymentReference) {
@@ -118,32 +183,83 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
         }
     }
 
+    @Transactional
     protected int transitionCompleted(String paymentReference, LocalDateTime now) {
-        return jdbcTemplate.update("""
-                UPDATE payments
-                SET current_status = 'Completed',
-                    completed_at = ?,
-                    updated_at = ?,
-                    failure_reason = NULL
-                WHERE payment_reference = ?
-                  AND current_status IN ('SentToBiller', 'Unknown')
-                """, now, now, paymentReference);
+        return transitionToFinalStatus(
+                paymentReference, "Completed", "Biller confirmed payment", now, "PAYMENT_RESULT");
     }
 
+    @Transactional
+    protected int transitionCompleted(
+            String paymentReference, LocalDateTime now, String reason) {
+        return transitionToFinalStatus(
+                paymentReference,
+                "Completed",
+                historyReason(reason, "Biller confirmed payment"),
+                now,
+                "PAYMENT_RESULT");
+    }
+
+    private int transitionToFinalStatus(
+            String paymentReference, String targetStatus, String reason, LocalDateTime now, String source) {
+        for (String fromStatus : new String[] {SENT_TO_BILLER, UNKNOWN}) {
+            int rows;
+            if ("Completed".equals(targetStatus)) {
+                rows = jdbcTemplate.update("""
+                        UPDATE payments
+                        SET current_status = 'Completed',
+                            completed_at = ?,
+                            updated_at = ?,
+                            failure_reason = NULL
+                        WHERE payment_reference = ? AND current_status = ?
+                        """, now, now, paymentReference, fromStatus);
+            } else {
+                rows = jdbcTemplate.update("""
+                        UPDATE payments
+                        SET current_status = 'Failed',
+                            updated_at = ?,
+                            completed_at = NULL,
+                            failure_reason = ?
+                        WHERE payment_reference = ? AND current_status = ?
+                        """, now, reason, paymentReference, fromStatus);
+            }
+            if (rows == 1) {
+                recordTransition(paymentReference, fromStatus, targetStatus, source, reason, now);
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    @Transactional
     protected int transitionFailed(String paymentReference, String failureReason, LocalDateTime now) {
-        return jdbcTemplate.update("""
-                UPDATE payments
-                SET current_status = 'Failed',
-                    updated_at = ?,
-                    completed_at = NULL,
-                    failure_reason = ?
-                WHERE payment_reference = ?
-                  AND current_status IN ('SentToBiller', 'Unknown')
-                """, now, failureReason, paymentReference);
+        return transitionToFinalStatus(
+                paymentReference, "Failed", failureReason, now, "PAYMENT_RESULT");
     }
 
+    @Transactional
+    protected int transitionRefunded(String paymentReference, String reason, LocalDateTime now) {
+        int rows = jdbcTemplate.update("""
+                UPDATE payments
+                SET current_status = 'Refunded', updated_at = ?
+                WHERE payment_reference = ? AND current_status = 'Failed'
+                """, now, paymentReference);
+        if (rows == 1) {
+            recordTransition(paymentReference, "Failed", "Refunded",
+                    "PAYMENT_RESULT", historyReason(reason, "Held funds released"), now);
+        }
+        return rows;
+    }
+
+    @Transactional
     protected int transitionUnknown(String paymentReference, LocalDateTime now) {
-        return jdbcTemplate.update("""
+        return transitionUnknown(paymentReference, now, "Biller outcome is uncertain");
+    }
+
+    @Transactional
+    protected int transitionUnknown(
+            String paymentReference, LocalDateTime now, String reason) {
+        int rows = jdbcTemplate.update("""
                 UPDATE payments
                 SET current_status = 'Unknown',
                     updated_at = ?,
@@ -151,6 +267,50 @@ public class JdbcPaymentResultHandler implements PaymentResultHandler {
                 WHERE payment_reference = ?
                   AND current_status = 'SentToBiller'
                 """, now, paymentReference);
+        if (rows == 1) {
+            recordTransition(paymentReference, "SentToBiller", "Unknown",
+                    "PAYMENT_RESULT", reason, now);
+        }
+        return rows;
+    }
+
+    private void recordTransition(
+            String paymentReference,
+            String fromStatus,
+            String toStatus,
+            String source,
+            String reason,
+            LocalDateTime changedAt) {
+        Long paymentId = jdbcTemplate.queryForObject(
+                "SELECT payment_id FROM payments WHERE payment_reference = ?",
+                Long.class,
+                paymentReference);
+        Integer sequence = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(MAX(sequence_number), 0) + 1
+                FROM payment_status_history
+                WHERE payment_id = ?
+                """, Integer.class, paymentId);
+        jdbcTemplate.update("""
+                INSERT INTO payment_status_history (
+                    payment_id, sequence_number, from_status, to_status,
+                    event_source, reason, changed_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                paymentId,
+                sequence,
+                fromStatus,
+                toStatus,
+                source,
+                historyReason(reason, "Payment outcome processed"),
+                changedAt);
+    }
+
+    private static String historyReason(String reason, String defaultReason) {
+        String normalized = reason == null || reason.isBlank() ? defaultReason : reason.trim();
+        return normalized.length() <= FAILURE_REASON_MAX_LENGTH
+                ? normalized
+                : normalized.substring(0, FAILURE_REASON_MAX_LENGTH);
     }
 
     private static void validateResult(PaymentResult result) {

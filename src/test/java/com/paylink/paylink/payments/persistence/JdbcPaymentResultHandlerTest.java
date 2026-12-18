@@ -91,7 +91,7 @@ class JdbcPaymentResultHandlerTest {
                 org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString());
-        assertThat(handler.status()).isEqualTo("Failed");
+        assertThat(handler.status()).isEqualTo("Refunded");
     }
 
     @Test
@@ -292,6 +292,11 @@ class JdbcPaymentResultHandlerTest {
         }
 
         @Override
+        protected int transitionCompleted(String paymentReference, LocalDateTime now, String reason) {
+            return transitionCompleted(paymentReference, now);
+        }
+
+        @Override
         protected int transitionFailed(String paymentReference, String failureReason, LocalDateTime now) {
             synchronized (this) {
                 if (!"SentToBiller".equals(snapshot.currentStatus())
@@ -314,6 +319,24 @@ class JdbcPaymentResultHandlerTest {
                 snapshot = new JdbcPaymentResultHandler.PaymentSnapshot(
                         REFERENCE, snapshot.paymentId(), snapshot.agentAccountId(),
                         snapshot.commissionAmount(), "Unknown");
+                return 1;
+            }
+        }
+
+        @Override
+        protected int transitionUnknown(String paymentReference, LocalDateTime now, String reason) {
+            return transitionUnknown(paymentReference, now);
+        }
+
+        @Override
+        protected int transitionRefunded(String paymentReference, String reason, LocalDateTime now) {
+            synchronized (this) {
+                if (!"Failed".equals(snapshot.currentStatus())) {
+                    return 0;
+                }
+                snapshot = new JdbcPaymentResultHandler.PaymentSnapshot(
+                        REFERENCE, snapshot.paymentId(), snapshot.agentAccountId(),
+                        snapshot.commissionAmount(), "Refunded");
                 return 1;
             }
         }

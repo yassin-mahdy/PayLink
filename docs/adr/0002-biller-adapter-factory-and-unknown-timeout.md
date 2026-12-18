@@ -17,3 +17,23 @@ PayLink integrates with multiple billers using different protocols and payload f
 
 - Adding a new biller requires implementing and registering a new `BillerAdapter` without modifying existing `if/else` routing logic.
 - Returning `UNKNOWN` prevents prematurely releasing held funds and avoids double-charging the customer; follow-up status checks remain owned by Payments.
+
+## Alternatives Considered
+
+### Option 1: Provider-specific conditionals
+
+Implement biller-specific behavior using `if/else` or `switch` statements inside a shared integration service.
+
+- Advantages: Simple to start with and requires fewer classes.
+- Disadvantages: Every new biller increases conditional complexity, couples provider-specific protocols to the shared service, and makes changes riskier.
+
+### Option 2: Adapter and Factory patterns — Selected
+
+Give each biller its own adapter behind a common interface, and use a factory to select the adapter by biller code.
+
+- Advantages: Isolates provider-specific protocols, makes adding billers easier, and keeps the payment orchestration independent of provider details.
+- Disadvantages: Introduces additional interfaces and classes.
+
+### Timeout handling alternatives
+
+Automatically retrying a timed-out payment could submit the same payment twice if the biller processed the original request but its response was lost. The selected approach returns `UNKNOWN` and avoids automatically resubmitting the payment. The system can subsequently use the biller's status inquiry mechanism to resolve the outcome.
