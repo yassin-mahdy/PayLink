@@ -89,6 +89,8 @@ services:
       MODE: ${TOPUPNET_MODE:-success}
       # The mock calls the application back here (hard case 6 uses MODE=duplicate).
       CALLBACK_URL: http://application:8080/api/v1/callbacks/topupnet
+      # Must match the application's PAYLINK_CALLBACKS_TOPUPNET_SECRET. Set it in .env.
+      CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-dev-callback-secret}
     ports:
       - "9003:9003"
     healthcheck:
@@ -124,6 +126,8 @@ services:
       PAYLINK_BILLERS_TOPUPNET_BASE_URL: http://mock-topupnet:9003
       # Signing secret for ElectroCo v2. Never in the code: set it in .env.
       PAYLINK_BILLERS_ELECTROCO_SECRET: ${ELECTROCO_SECRET:-dev-secret}
+      # Key used to check the TopUpNet callback signature. Never in the code: set it in .env.
+      PAYLINK_CALLBACKS_TOPUPNET_SECRET: ${TOPUPNET_CALLBACK_SECRET:-dev-callback-secret}
     ports:
       - "8080:8080"
     depends_on:
