@@ -5,8 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -18,16 +16,32 @@ import javax.crypto.spec.SecretKeySpec;
  * The signature covers every field of the callback. Each field is written as length:value, so text
  * cannot be moved from one field to the next without changing the signature.
  * The format is our own mock contract: the Student Brief does not define it (AMB-16).
+ *
+ * An event is taken before Payments sees it, and marked processed only after Payments accepted it.
+ * If Payments refuses, the event is released so the biller can send it again.
  */
 public class CallbackReceiver {
 
+    static final String DEFAULT_BILLER_CODE = "TOPUPNET";
+
+    private final String billerCode;
     private final byte[] secret;
     private final PaymentOutcomeSink sink;
-    private final Set<String> seenEvents = ConcurrentHashMap.newKeySet();
+    private final CallbackEventStore events;
 
     public CallbackReceiver(String secret, PaymentOutcomeSink sink) {
+        this(secret, sink, new InMemoryCallbackEventStore());
+    }
+
+    public CallbackReceiver(String secret, PaymentOutcomeSink sink, CallbackEventStore events) {
+        this(DEFAULT_BILLER_CODE, secret, sink, events);
+    }
+
+    public CallbackReceiver(String billerCode, String secret, PaymentOutcomeSink sink, CallbackEventStore events) {
+        this.billerCode = billerCode;
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
         this.sink = sink;
+        this.events = events;
     }
 
     public CallbackResult handle(CallbackRequest request) {
@@ -38,7 +52,9 @@ public class CallbackReceiver {
         if (isBlank(request.paymentReference()) || isBlank(request.externalEventId()) || outcome == null) {
             return CallbackResult.INVALID;
         }
-        if (!seenEvents.add(request.externalEventId())) {
+        String reservationToken = events.tryReserve(billerCode, request.externalEventId(), request.paymentReference())
+                .orElse(null);
+        if (reservationToken == null) {
             return CallbackResult.DUPLICATE;
         }
         try {
@@ -51,9 +67,12 @@ public class CallbackReceiver {
                     PaymentOutcome.Source.CALLBACK,
                     request.externalEventId()));
         } catch (RuntimeException e) {
-            seenEvents.remove(request.externalEventId());
+            events.release(billerCode, request.externalEventId(), reservationToken);
             throw e;
         }
+        // If this fails after Payments took the result, the reservation times out and the biller's
+        // retry reaches Payments again. Payments must ignore an externalEventId it already handled.
+        events.markProcessed(billerCode, request.externalEventId(), reservationToken);
         return CallbackResult.ACCEPTED;
     }
 
